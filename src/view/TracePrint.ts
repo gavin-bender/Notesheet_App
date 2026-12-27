@@ -57,7 +57,7 @@ export function makeTracePrintPage(page: HTMLElement): void {
     const height = style.height;
     const body = card.querySelector<HTMLElement>(':scope > .notesheet-card-body');
     const lines = body ? measureLines(body) : [];
-    const guides = card.ownerDocument.createDocumentFragment();
+    const guides = createFragment();
 
     if (width > 0 && bounds.width > 0) {
       // DOM rectangles include both the print fit's CSS zoom and the preview's transform.
