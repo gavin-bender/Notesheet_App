@@ -6,67 +6,78 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Build and print a two-sided EECS 203 exam notesheet.">
   <title>Notesheet · EECS 203</title>
-  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./app-VOZQSKHL.css">
   <style id="paper-style"></style>
 </head>
 <body>
   <header class="app-header">
-    <div class="identity">
-      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <div><strong>Notesheet</strong><span>EECS 203</span></div>
-    </div>
-    <div class="header-actions">
-      <input type="file" id="file-input" accept=".md,.markdown,.notesheet,.json,text/markdown" hidden>
-      <button id="import-button" type="button">Import</button>
-      <button id="download-button" type="button">Download editable file</button>
-      <button id="print-button" class="primary" type="button">Print / PDF</button>
-    </div>
-  </header>
-  <div class="app-body">
-    <aside class="sidebar" aria-label="Notesheet settings">
-      <section>
-        <h2>Sheets</h2>
-        <label for="saved-sheets">On this device</label>
-        <select id="saved-sheets"></select>
-        <button id="new-sheet" type="button" class="new-sheet"><span aria-hidden="true">+</span> New sheet</button>
-      </section>
-      <section id="layout-controls">
-        <h2>Layout</h2>
-        <label for="paper-size">Paper size</label>
-        <select id="paper-size" data-setting="pageSize">
-          <option value="letter">US Letter</option><option value="a4">A4</option>
-        </select>
-        <label for="orientation">Orientation</label>
-        <select id="orientation" data-setting="orientation">
-          <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
-        </select>
-        <label for="columns">Columns</label>
-        <select id="columns" data-setting="columns">
-          <option value="1">1 column</option><option value="2">2 columns</option>
-          <option value="3">3 columns</option><option value="4">4 columns</option>
-        </select>
-        <label for="font-size">Text size (pt)</label>
-        <input id="font-size" data-setting="fontSize" type="number" min="6" max="12" step="0.5">
-        <label for="margins">Margins</label>
-        <select id="margins" data-setting="margins">
-          <option value="tight">Tight</option><option value="compact">Compact</option><option value="normal">Normal</option>
-        </select>
-        <label class="checkbox"><input type="checkbox" data-setting="autoFitPage"> Fit cards to page</label>
-        <label class="checkbox"><input type="checkbox" data-setting="showBorders"> Card borders</label>
-      </section>
-    </aside>
-    <main class="workspace">
+    <div class="toolbar">
       <div class="document-header">
         <label for="sheet-title" class="visually-hidden">Sheet title</label>
         <input id="sheet-title" type="text" placeholder="Untitled notesheet" spellcheck="false">
         <p id="save-status" class="save-status" role="status"></p>
       </div>
-      <p id="print-warning" class="message warning" role="status" hidden></p>
-      <p id="message" class="message" role="status" hidden></p>
-      <div id="pages" class="page-list"></div>
-    </main>
-  </div>
+      <div class="header-actions">
+        <input type="file" id="file-input" accept=".md,.markdown,.notesheet,.json,text/markdown" hidden>
+        <button id="import-button" type="button">Import</button>
+        <button id="download-button" type="button">Download editable file</button>
+        <button id="print-button" class="primary" type="button">Print / PDF</button>
+        <div class="settings-control">
+          <button id="settings-button" type="button" aria-expanded="false" aria-controls="settings-card">
+            Settings <span aria-hidden="true"></span>
+          </button>
+          <div id="settings-card" class="settings-card" role="group" aria-labelledby="settings-button" hidden>
+            <fieldset>
+              <legend>Layout</legend>
+              <div class="settings-field">
+                <label for="paper-size">Paper size</label>
+                <select id="paper-size" data-setting="pageSize">
+                  <option value="letter">US Letter</option><option value="a4">A4</option>
+                </select>
+              </div>
+              <div class="settings-field">
+                <label for="orientation">Orientation</label>
+                <select id="orientation" data-setting="orientation">
+                  <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
+                </select>
+              </div>
+              <div class="settings-field">
+                <label for="columns">Columns</label>
+                <select id="columns" data-setting="columns">
+                  <option value="1">1 column</option><option value="2">2 columns</option>
+                  <option value="3">3 columns</option><option value="4">4 columns</option>
+                </select>
+              </div>
+              <div class="settings-field">
+                <label for="font-size">Text size (pt)</label>
+                <input id="font-size" data-setting="fontSize" type="number" min="6" max="12" step="0.5">
+              </div>
+              <div class="settings-field">
+                <label for="margins">Margins</label>
+                <select id="margins" data-setting="margins">
+                  <option value="tight">Tight</option><option value="compact">Compact</option><option value="normal">Normal</option>
+                </select>
+              </div>
+              <label class="checkbox"><input type="checkbox" data-setting="autoFitPage"> Fit cards to page</label>
+              <label class="checkbox"><input type="checkbox" data-setting="showBorders"> Card borders</label>
+            </fieldset>
+            <fieldset>
+              <legend>Sheets</legend>
+              <label class="sheet-library-label" for="saved-sheets">On this device</label>
+              <select id="saved-sheets"></select>
+              <button id="new-sheet" type="button" class="new-sheet"><span aria-hidden="true">+</span> New sheet</button>
+            </fieldset>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main class="workspace">
+    <p id="print-warning" class="message warning" role="status" hidden></p>
+    <p id="message" class="message" role="status" hidden></p>
+    <div id="pages" class="page-list"></div>
+  </main>
   <dialog id="dialog" aria-labelledby="dialog-heading"></dialog>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app-6HXOHWNB.js"></script>
 </body>
 </html>
