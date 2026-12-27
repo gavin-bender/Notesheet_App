@@ -4,7 +4,7 @@ import { NotesheetStore } from '../storage/NotesheetStore';
 import { SyncManager, NotesheetSyncSubscriber } from '../sync/SyncManager';
 import { BlockManager } from '../sync/BlockManager';
 import { NotesheetToolbar, PageView, SheetSide } from './Toolbar';
-import { NotesheetCard } from './NotesheetCard';
+import { NotesheetCard, CardActionCallbacks } from './NotesheetCard';
 import { BlockPickerModal } from './BlockPickerModal';
 import { CategoryManagerModal } from './CategoryManagerModal';
 import { PrintPreviewModal } from './PrintPreviewModal';
@@ -23,6 +23,14 @@ function getItemColumn(item: NotesheetItem, index: number, columns: number): num
     : index % columns;
 }
 
+interface PageFitState {
+  observer?: ResizeObserver;
+  timer?: number;
+  pending: boolean;
+  size?: string;
+  measure: () => string;
+}
+
 export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   private store: NotesheetStore;
   private syncManager: SyncManager;
@@ -33,9 +41,11 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   private pageView: PageView = 'both';
   private draggedCard: { page: NotesheetPage; id: string } | null = null;
   private dropIndicator: HTMLElement | null = null;
+  private dragFrame: number | null = null;
+  private hover: { page: HTMLElement; columns: HTMLElement[]; x: number; y: number } | null = null;
   private cardComponents: Map<string, NotesheetCard> = new Map();
   private initialEditCardId: string | null = null;
-  private pageObservers: ResizeObserver[] = [];
+  private readonly pageFits = new Map<HTMLElement, PageFitState>();
 
   private get paperMarginInches(): number {
     return PRINT_MARGINS_INCHES[this.data.settings.margins] ?? PRINT_MARGINS_INCHES.compact;
@@ -110,9 +120,8 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   async onunload() {
     window.removeEventListener('beforeprint', this.handleBeforePrint);
     window.removeEventListener('afterprint', this.handleAfterPrint);
+    this.resetPageFits();
     this.clearCardDrag();
-    this.pageObservers.forEach(obs => obs.disconnect());
-    this.pageObservers = [];
     this.cleanPrintContainer();
     this.syncManager.unregisterSubscriber(this);
     super.onunload();
@@ -161,8 +170,14 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
 
   public onItemExternalUpdate(pageId: string, item: NotesheetItem): void {
     const cardComp = this.cardComponents.get(item.id);
-    if (cardComp) {
-      cardComp.updateContent(item.content);
+    if (!cardComp) return;
+    cardComp.updateContent(item.content);
+    for (const [page, state] of this.pageFits) {
+      if (page.dataset.pageId === pageId) {
+        state.size = undefined;
+        this.schedulePageFit(page);
+        break;
+      }
     }
   }
 
@@ -240,15 +255,22 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     this.renderPages(pagesWrapper);
   }
 
-  private renderPages(container: HTMLElement): void {
+  private renderPages(container: HTMLElement, reuseCards = false): void {
+    const previousCards = reuseCards ? new Map(this.cardComponents) : undefined;
+    const previousZooms = new Map<string, string>();
+    if (reuseCards) {
+      for (const page of Array.from(container.querySelectorAll<HTMLElement>(':scope > [data-page-id]'))) {
+        const grid = page.querySelector<HTMLElement>('.notesheet-columns-grid');
+        if (page.dataset.pageId && grid) previousZooms.set(page.dataset.pageId, grid.style.zoom);
+      }
+    }
+    this.resetPageFits();
     this.clearCardDrag();
-    this.pageObservers.forEach(obs => obs.disconnect());
-    this.pageObservers = [];
     container.empty();
     this.cardComponents.clear();
 
     for (const page of this.data.pages) {
-      this.renderSinglePage(container, page);
+      this.renderSinglePage(container, page, previousCards, previousZooms.get(page.id));
     }
 
     this.updatePageVisibility(container);
@@ -257,14 +279,78 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   private updatePageVisibility(container: HTMLElement): void {
     for (const page of Array.from(container.querySelectorAll<HTMLElement>(':scope > .notesheet-page-sheet'))) {
       page.hidden = this.pageView !== 'both' && page.dataset.pageId !== this.pageView;
-      if (!page.hidden) this.updatePageFit(page);
+      if (!page.hidden) this.schedulePageFit(page);
     }
   }
 
+  private resetPageFits(): void {
+    for (const state of this.pageFits.values()) {
+      state.observer?.disconnect();
+      window.clearTimeout(state.timer);
+    }
+    this.pageFits.clear();
+  }
+
+  private schedulePageFit(page: HTMLElement): void {
+    const state = this.pageFits.get(page);
+    if (!state) return;
+    state.pending = true;
+    if (this.draggedCard || page.hidden) return;
+    window.clearTimeout(state.timer);
+    // Let asynchronous math rendering and consecutive resize events settle together.
+    state.timer = window.setTimeout(() => {
+      state.timer = undefined;
+      if (this.draggedCard || page.hidden || !page.isConnected) return;
+      state.pending = false;
+      if (state.measure() === state.size) return;
+      this.updatePageFit(page);
+      // ResizeObserver also reports our own zoom change. Ignore that notification.
+      state.size = state.measure();
+    }, 100);
+  }
+
   private clearCardDrag(): void {
+    const wasDragging = this.draggedCard !== null;
     this.draggedCard = null;
+    this.clearDropIndicator();
+    if (wasDragging) {
+      for (const [page, state] of this.pageFits) {
+        if (state.pending) this.schedulePageFit(page);
+      }
+    }
+  }
+
+  private clearDropIndicator(): void {
+    if (this.dragFrame !== null) cancelAnimationFrame(this.dragFrame);
+    this.dragFrame = null;
+    this.hover = null;
     this.dropIndicator?.remove();
     this.dropIndicator = null;
+  }
+
+  private scheduleDropIndicator(page: HTMLElement, columns: HTMLElement[], x: number, y: number): void {
+    this.hover = { page, columns, x, y };
+    if (this.dragFrame !== null) return;
+    this.dragFrame = requestAnimationFrame(() => {
+      this.dragFrame = null;
+      if (!this.hover || !this.draggedCard) return;
+      const { page, columns, x, y } = this.hover;
+      const { columnBounds, markerY } = this.getCardDropPlacement(columns, x, y, this.draggedCard.id);
+      const pageBounds = page.getBoundingClientRect();
+      if (!pageBounds.width || !pageBounds.height) return;
+      if (!this.dropIndicator) {
+        this.dropIndicator = page.createDiv({ cls: 'notesheet-drop-indicator' });
+      } else if (this.dropIndicator.parentElement !== page) {
+        page.appendChild(this.dropIndicator);
+      }
+      const { style } = this.dropIndicator;
+      const left = `${(columnBounds.left - pageBounds.left) / pageBounds.width * 100}%`;
+      const width = `${columnBounds.width / pageBounds.width * 100}%`;
+      const top = `${(markerY - pageBounds.top) / pageBounds.height * 100}%`;
+      if (style.left !== left) style.left = left;
+      if (style.width !== width) style.width = width;
+      if (style.top !== top) style.top = top;
+    });
   }
 
   private getCardDropPlacement(columns: HTMLElement[], x: number, y: number, draggedId: string) {
@@ -273,22 +359,23 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     const column = bounds.reduce((closest, rect, index) =>
       distance(rect) < distance(bounds[closest]) ? index : closest, 0);
     const columnBounds = bounds[column];
-    let previousBottom: number | undefined;
-    for (const card of Array.from(columns[column].querySelectorAll<HTMLElement>(':scope > .notesheet-card'))) {
-      if (card.dataset.itemId === draggedId) continue;
-      // Client rectangles include the grid's Fit Page zoom.
-      const rect = card.getBoundingClientRect();
-      if (y < (rect.top + rect.bottom) / 2) {
-        return {
-          column,
-          columnBounds,
-          beforeId: card.dataset.itemId,
-          markerY: previousBottom === undefined ? rect.top : (previousBottom + rect.top) / 2
-        };
-      }
-      previousBottom = rect.bottom;
+    const cards = columns[column].children as HTMLCollectionOf<HTMLElement>;
+
+    // Cards are vertically ordered. Only read the rectangles near the insertion point.
+    let first = 0;
+    let last = cards.length;
+    while (first < last) {
+      const middle = Math.floor((first + last) / 2);
+      const rect = cards[middle].getBoundingClientRect();
+      if (y < (rect.top + rect.bottom) / 2) last = middle;
+      else first = middle + 1;
     }
-    return { column, columnBounds, beforeId: undefined, markerY: previousBottom ?? columnBounds.top };
+    const before = cards[first]?.dataset.itemId === draggedId ? cards[first + 1] : cards[first];
+    const previous = cards[first - 1]?.dataset.itemId === draggedId ? cards[first - 2] : cards[first - 1];
+    const top = before?.getBoundingClientRect().top;
+    const bottom = previous?.getBoundingClientRect().bottom;
+    const markerY = top !== undefined && bottom !== undefined ? (top + bottom) / 2 : top ?? bottom ?? columnBounds.top;
+    return { column, columnBounds, beforeId: before?.dataset.itemId, markerY };
   }
 
   private moveCard(
@@ -334,7 +421,12 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     return true;
   }
 
-  private renderSinglePage(container: HTMLElement, page: NotesheetPage): void {
+  private renderSinglePage(
+    container: HTMLElement,
+    page: NotesheetPage,
+    previousCards?: ReadonlyMap<string, NotesheetCard>,
+    previousZoom?: string
+  ): void {
     const pageSheet = container.createDiv({
       cls: `notesheet-page-sheet paper-${this.data.settings.pageSize} margin-${this.data.settings.margins}`,
       attr: { id: `notesheet-page-${page.id}`, 'data-page-id': page.id }
@@ -355,6 +447,8 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     const columnsGrid = pageSheet.createDiv({
       cls: `notesheet-columns-grid cols-${this.data.settings.columns}`
     });
+
+    if (previousZoom) columnsGrid.style.zoom = previousZoom;
 
     if (page.items.length === 0) {
       const emptyNotice = columnsGrid.createDiv({ cls: 'notesheet-empty-state' });
@@ -387,25 +481,28 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
 
-      const { columnBounds, markerY } = this.getCardDropPlacement(
-        colContainers, e.clientX, e.clientY, this.draggedCard.id
-      );
-      if (!this.dropIndicator) {
-        this.dropIndicator = pageSheet.createDiv({ cls: 'notesheet-drop-indicator' });
-      } else if (this.dropIndicator.parentElement !== pageSheet) {
-        pageSheet.appendChild(this.dropIndicator);
-      }
-      const pageBounds = pageSheet.getBoundingClientRect();
-      this.dropIndicator.style.left = `${(columnBounds.left - pageBounds.left) / pageBounds.width * 100}%`;
-      this.dropIndicator.style.width = `${columnBounds.width / pageBounds.width * 100}%`;
-      this.dropIndicator.style.top = `${(markerY - pageBounds.top) / pageBounds.height * 100}%`;
+      this.scheduleDropIndicator(pageSheet, colContainers, e.clientX, e.clientY);
     });
 
     pageSheet.addEventListener('dragleave', (e) => {
-      if (this.dropIndicator?.parentElement === pageSheet && !pageSheet.contains(e.relatedTarget as Node | null)) {
-        this.dropIndicator.remove();
+      if (this.hover?.page === pageSheet && !pageSheet.contains(e.relatedTarget as Node | null)) {
+        this.clearDropIndicator();
       }
     });
+
+    pageSheet.addEventListener('dragstart', (e) => {
+      const card = e.target as HTMLElement;
+      const id = card.dataset.itemId;
+      if (!id || !this.cardComponents.has(id) || !e.dataTransfer) return;
+      if (this.isAnyCardEditing()) {
+        e.preventDefault();
+        return;
+      }
+      this.draggedCard = { page, id };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData(CARD_DRAG_TYPE, id);
+    });
+    pageSheet.addEventListener('dragend', () => this.clearCardDrag());
 
     pageSheet.addEventListener('drop', async (e) => {
       const dragged = this.draggedCard;
@@ -414,7 +511,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       const { column, beforeId } = this.getCardDropPlacement(colContainers, e.clientX, e.clientY, dragged.id);
       this.clearCardDrag();
       if (this.moveCard(dragged.page, dragged.id, page, column, beforeId)) {
-        this.renderPages(container);
+        this.renderPages(container, true);
         await this.saveData();
       }
     });
@@ -476,83 +573,70 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
           }
         }
 
-        const cardComp = new NotesheetCard(
-          this.app,
-          this,
-          this.syncManager,
-          item,
-          this.data.settings,
-          this.data.categories,
-          {
-            onUpdate: async (updatedItem) => {
-              const idx = page.items.findIndex(it => it.id === updatedItem.id);
-              if (idx !== -1) {
-                page.items[idx] = updatedItem;
-              }
+        const callbacks: CardActionCallbacks = {
+          onUpdate: async (updatedItem) => {
+            const idx = page.items.findIndex(it => it.id === updatedItem.id);
+            if (idx !== -1) {
+              page.items[idx] = updatedItem;
+            }
+            const fit = this.pageFits.get(pageSheet);
+            if (fit) fit.size = undefined;
+            this.schedulePageFit(pageSheet);
+            await this.saveData();
+          },
+          onDelete: async (deletedItem) => {
+            page.items = page.items.filter(it => it.id !== deletedItem.id);
+            await this.saveData();
+            await this.render();
+            new Notice(`Removed "${deletedItem.title || 'Card'}" from notesheet.`);
+          },
+          onMoveOrder: async (movedItem, direction) => {
+            if (direction === 'up' ? r === 0 : r === colItems.length - 1) return;
+            const before = direction === 'up' ? colItems[r - 1] : colItems[r + 2];
+            if (this.moveCard(page, movedItem.id, page, c, before?.id)) {
+              this.renderPages(container, true);
               await this.saveData();
-            },
-            onDelete: async (deletedItem) => {
-              page.items = page.items.filter(it => it.id !== deletedItem.id);
-              await this.saveData();
-              await this.render();
-              new Notice(`Removed "${deletedItem.title || 'Card'}" from notesheet.`);
-            },
-            onMoveOrder: async (movedItem, direction) => {
-              if (direction === 'up' ? r === 0 : r === colItems.length - 1) return;
-              const before = direction === 'up' ? colItems[r - 1] : colItems[r + 2];
-              if (this.moveCard(page, movedItem.id, page, c, before?.id)) {
-                this.renderPages(container);
-                await this.saveData();
-              }
-            },
-            onMovePage: async (movedItem) => {
-              if (otherPage && this.moveCard(page, movedItem.id, otherPage, c)) {
-                this.renderPages(container);
-                await this.saveData();
-                new Notice(`Moved to ${otherPage.name}.`);
-              }
-            },
-            onCategoryChange: async (catItem, categoryId) => {
-              catItem.categoryId = categoryId;
-              await this.saveData();
-              await this.render();
-            },
-            onOpenCategoryManager: () => {
-              new CategoryManagerModal(this.app, this.data, async () => {
-                await this.saveData();
-                await this.render();
-              }).open();
             }
           },
-          {
-            hideCategoryBanner,
-            hideCardTitle,
-            otherPageName: otherPage && (otherSide === 'front' ? 'Front' : 'Back'),
-            canMoveUp: r > 0,
-            canMoveDown: r < colItems.length - 1,
-            notesheetFile: this.currentFile,
-            startInEditMode: this.initialEditCardId === item.id
+          onMovePage: async (movedItem) => {
+            if (otherPage && this.moveCard(page, movedItem.id, otherPage, c)) {
+              this.renderPages(container, true);
+              await this.saveData();
+              new Notice(`Moved to ${otherPage.name}.`);
+            }
+          },
+          onCategoryChange: async (catItem, categoryId) => {
+            catItem.categoryId = categoryId;
+            await this.saveData();
+            await this.render();
+          },
+          onOpenCategoryManager: () => {
+            new CategoryManagerModal(this.app, this.data, async () => {
+              await this.saveData();
+              await this.render();
+            }).open();
           }
-        );
+        };
+        const options = {
+          hideCategoryBanner,
+          hideCardTitle,
+          otherPageName: otherPage && (otherSide === 'front' ? 'Front' : 'Back'),
+          canMoveUp: r > 0,
+          canMoveDown: r < colItems.length - 1,
+          notesheetFile: this.currentFile,
+          startInEditMode: this.initialEditCardId === item.id
+        };
+        if (options.startInEditMode) this.initialEditCardId = null;
 
-        if (this.initialEditCardId === item.id) {
-          this.initialEditCardId = null;
+        let cardComp = previousCards?.get(item.id);
+        if (cardComp) {
+          cardComp.moveTo(targetCol, callbacks, options);
+        } else {
+          cardComp = new NotesheetCard(
+            this.app, this, this.syncManager, item, this.data.settings, this.data.categories, callbacks, options
+          );
+          cardComp.render(targetCol);
         }
-
-        const cardEl = cardComp.render(targetCol);
-
-        // Dragstart event for card: Disabled if editing
-        cardEl.addEventListener('dragstart', (e) => {
-          if (e.target !== cardEl || !e.dataTransfer) return;
-          if (cardComp.getIsEditing() || this.isAnyCardEditing()) {
-            e.preventDefault();
-            return;
-          }
-          this.draggedCard = { page, id: item.id };
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData(CARD_DRAG_TYPE, item.id);
-        });
-        cardEl.addEventListener('dragend', () => this.clearCardDrag());
 
         this.cardComponents.set(item.id, cardComp);
       }
@@ -568,26 +652,21 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       });
     }
 
-    // Observe page resizing to keep scale and page boundaries strictly WYSIWYG
-    const runFit = () => {
-      this.updatePageFit(pageSheet);
+    const footer = pageSheet.querySelector<HTMLElement>('.notesheet-page-footer');
+    const state: PageFitState = {
+      pending: false,
+      measure: () => [
+        pageSheet.clientWidth, pageHeader.offsetHeight, footer?.offsetHeight,
+        ...colContainers.flatMap(col => [col.clientWidth, col.scrollHeight])
+      ].join(':')
     };
-
+    this.pageFits.set(pageSheet, state);
     if (typeof ResizeObserver !== 'undefined') {
-      let rAF: number | null = null;
-      const observer = new ResizeObserver(() => {
-        if (rAF) cancelAnimationFrame(rAF);
-        rAF = requestAnimationFrame(() => {
-          runFit();
-        });
-      });
-      observer.observe(pageSheet);
+      state.observer = new ResizeObserver(() => this.schedulePageFit(pageSheet));
+      state.observer.observe(pageSheet);
       // Math, images and synced edits can change content without resizing the paper.
-      colContainers.forEach(col => observer.observe(col));
-      this.pageObservers.push(observer);
+      for (const col of colContainers) state.observer.observe(col);
     }
-    setTimeout(runFit, 100);
-    setTimeout(runFit, 300);
   }
 
   public updatePageFit(pageSheet: HTMLElement): void {
@@ -612,27 +691,18 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     const autoFit = this.data.settings.autoFitPage !== false;
     const { scale: targetScale, height: maxColH } = fitColumns(grid, cols, availableHeight, autoFit);
 
-    if (maxColH > availableHeight + 1) {
-      pageSheet.classList.add('is-overflowing');
-      if (statsEl) {
-        statsEl.setText(`${itemCount} cards • ⚠️ Overflows page (+${Math.ceil(maxColH - availableHeight)}px)`);
-        statsEl.addClass('overflow-warn');
-        statsEl.removeClass('fit-active');
-      }
-    } else if (autoFit && targetScale < 1) {
-      pageSheet.classList.remove('is-overflowing');
-      if (statsEl) {
-        statsEl.setText(`${itemCount} cards • ${(targetScale * 100).toFixed(0)}% fit`);
-        statsEl.removeClass('overflow-warn');
-        statsEl.addClass('fit-active');
-      }
-    } else {
-      pageSheet.classList.remove('is-overflowing');
-      if (statsEl) {
-        statsEl.setText(`${itemCount} card${itemCount !== 1 ? 's' : ''}`);
-        statsEl.removeClass('overflow-warn', 'fit-active');
-      }
-    }
+    const overflows = maxColH > availableHeight + 1;
+    pageSheet.classList.toggle('is-overflowing', overflows);
+    if (!statsEl) return;
+    const fitted = !overflows && autoFit && targetScale < 1;
+    const label = overflows
+      ? `${itemCount} cards • ⚠️ Overflows page (+${Math.ceil(maxColH - availableHeight)}px)`
+      : fitted
+        ? `${itemCount} cards • ${(targetScale * 100).toFixed(0)}% fit`
+        : `${itemCount} card${itemCount !== 1 ? 's' : ''}`;
+    if (statsEl.textContent !== label) statsEl.setText(label);
+    statsEl.classList.toggle('overflow-warn', overflows);
+    statsEl.classList.toggle('fit-active', fitted);
   }
 
   private openBlockPicker(side: string): void {

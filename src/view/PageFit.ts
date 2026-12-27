@@ -10,20 +10,27 @@ export function fitColumns(
   availableHeight: number,
   autoFit: boolean
 ): PageFitResult {
+  const minimum = 0.65;
   const measure = (scale: number): number => {
-    grid.style.zoom = String(scale);
+    const zoom = String(scale);
+    if (grid.style.zoom !== zoom) grid.style.zoom = zoom;
     // scrollHeight is in local, unzoomed CSS pixels, even when zoom is applied.
     return Math.max(...columns.map(col => col.scrollHeight)) * scale;
   };
 
+  // An overflowing page at the minimum cannot fit at a higher zoom.
+  const minimumHeight = autoFit && grid.style.zoom === String(minimum) ? measure(minimum) : undefined;
+  if (minimumHeight !== undefined && minimumHeight > availableHeight) {
+    return { scale: minimum, height: minimumHeight };
+  }
   let height = measure(1);
   if (!autoFit || height <= availableHeight) return { scale: 1, height };
 
   // Search thousandths so repeated fits always settle on the same value.
-  let low = 650;
+  let low = minimum * 1000;
   let high = 1000;
-  height = measure(low / 1000);
-  if (height > availableHeight) return { scale: low / 1000, height };
+  height = minimumHeight ?? measure(minimum);
+  if (height > availableHeight) return { scale: minimum, height };
   while (high - low > 1) {
     const mid = Math.floor((low + high) / 2);
     if (measure(mid / 1000) <= availableHeight) low = mid;

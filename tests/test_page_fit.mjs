@@ -28,6 +28,15 @@ assert.equal(fitColumns(overflowing.grid, overflowing.columns, 960, false).scale
 
 const huge = fixture(() => 2000);
 assert.deepEqual(fitColumns(huge.grid, huge.columns, 960, true), { scale: 0.65, height: 1300 }, 'Reports remaining overflow at the minimum scale');
+let zoomWrites = 0;
+let zoom = '0.65';
+Object.defineProperty(huge.grid.style, 'zoom', {
+  get() { return zoom; },
+  set(value) { zoomWrites++; zoom = value; }
+});
+assert.deepEqual(fitColumns(huge.grid, huge.columns, 960, true), { scale: 0.65, height: 1300 });
+assert.equal(zoomWrites, 0, 'A page still overflowing at the minimum does not reflow at full size');
+assert.equal(fitColumns(huge.grid, huge.columns, 1400, true).scale, 0.7, 'Refits when the minimum becomes usable');
 
 // A later edit/render can increase height without changing the paper size.
 let contentHeight = 700;

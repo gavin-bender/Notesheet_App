@@ -130,8 +130,23 @@ export class NotesheetCard {
     return this.cardEl;
   }
 
-  private renderViewMode(): void {
-    this.cardEl.empty();
+  public moveTo(container: HTMLElement, callbacks: CardActionCallbacks, options: CardRenderOptions): HTMLElement {
+    const headingsChanged = this.options.hideCategoryBanner !== options.hideCategoryBanner ||
+      this.options.hideCardTitle !== options.hideCardTitle;
+    this.callbacks = callbacks;
+    this.options = options;
+    if (headingsChanged && !this.isEditing) {
+      this.cardEl.querySelectorAll(':scope > .notesheet-category-banner, :scope > .notesheet-card-header')
+        .forEach(el => el.remove());
+      const body = this.cardEl.querySelector(':scope > .notesheet-card-body');
+      this.renderHeadings(this.cleanFormatting(this.item.title || '', true));
+      if (body) this.cardEl.appendChild(body);
+    }
+    container.appendChild(this.cardEl);
+    return this.cardEl;
+  }
+
+  private renderHeadings(displayTitle: string): void {
     const category = this.categories.find(c => c.id === this.item.categoryId);
 
     // Optional Category Title Header Banner (if category exists, showCategoryTitles is enabled, and not suppressed by adjacency)
@@ -157,7 +172,6 @@ export class NotesheetCard {
     dragHandle.title = 'Drag to move card within or between pages';
     dragHandle.setAttribute('aria-hidden', 'true');
 
-    const displayTitle = this.cleanFormatting(this.item.title || '', true);
     const hasVisibleTitle = Boolean(this.settings.showCardTitles && displayTitle && !this.options.hideCardTitle);
 
     if (hasVisibleTitle) {
@@ -189,6 +203,12 @@ export class NotesheetCard {
     });
     setIcon(moreBtn, 'more-horizontal');
     moreBtn.addEventListener('click', () => this.openCardMenu(moreBtn));
+  }
+
+  private renderViewMode(): void {
+    this.cardEl.empty();
+    const displayTitle = this.cleanFormatting(this.item.title || '', true);
+    this.renderHeadings(displayTitle);
 
     // Card Body: Render Markdown (with duplicate title stripped if header already shows it)
     const bodyEl = this.cardEl.createDiv({ cls: 'notesheet-card-body' });
@@ -200,6 +220,7 @@ export class NotesheetCard {
     const contentToRender = formatStandaloneMath(normalizeCodeLanguages(displayContent));
 
     const stripCodeActions = () => {
+      if (!bodyEl.isConnected) return;
       bodyEl.querySelectorAll(
         'pre button, .copy-code-button, button.copy-code-button, div.copy-code-button, .code-block-action, .copy-code-button-text, .code-block-flair, pre [class*="copy" i], [aria-label*="copy" i], [title*="copy" i], div[aria-label*="copy" i]'
       ).forEach((el) => {
@@ -226,9 +247,8 @@ export class NotesheetCard {
       stripCodeActions();
       requestAnimationFrame(stripCodeActions);
       setTimeout(stripCodeActions, 50);
-      highlightCodeBlocks(bodyEl);
+      if (bodyEl.isConnected) void highlightCodeBlocks(bodyEl);
     });
-
   }
 
   /**
