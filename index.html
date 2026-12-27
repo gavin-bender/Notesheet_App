@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="Build and print a two-sided EECS 203 exam notesheet.">
   <title>Notesheet · EECS 203</title>
-  <link rel="stylesheet" href="./app-LXW2BJ5E.css">
+  <link rel="stylesheet" href="./app-IGLKZ7SS.css">
   <style id="paper-style"></style>
 </head>
 <body>
@@ -58,9 +58,28 @@
                   <option value="tight">Tight</option><option value="compact">Compact</option><option value="normal">Normal</option>
                 </select>
               </div>
+              <div class="settings-field">
+                <label for="page-view">Show pages</label>
+                <select id="page-view">
+                  <option value="both">Both</option><option value="front">Front</option><option value="back">Back</option>
+                </select>
+              </div>
               <label class="checkbox"><input type="checkbox" data-setting="autoFitPage"> Fit cards to page</label>
               <label class="checkbox"><input type="checkbox" data-setting="showBorders"> Card borders</label>
               <label class="checkbox"><input type="checkbox" data-setting="showCategoryTitles"> Category titles</label>
+              <details class="settings-appearance">
+                <summary>Appearance</summary>
+                <div class="settings-field">
+                  <label for="density">Density</label>
+                  <select id="density" data-setting="density">
+                    <option value="compact">Compact</option><option value="normal">Normal</option>
+                  </select>
+                </div>
+                <label class="checkbox"><input type="checkbox" data-setting="showCardBackground"> Card backgrounds</label>
+                <label class="checkbox"><input type="checkbox" data-setting="showCardTitles"> Card titles</label>
+                <label class="checkbox"><input type="checkbox" data-setting="showPageNumbers"> Page numbers</label>
+                <button id="default-layout" type="button" class="settings-action">Use as new sheet defaults</button>
+              </details>
               <button id="manage-categories" type="button" class="settings-action">Manage categories</button>
             </fieldset>
             <fieldset>
@@ -79,7 +98,8 @@
     <p id="message" class="message" role="status" hidden></p>
     <div id="pages" class="page-list"></div>
   </main>
+  <div id="print-output" aria-hidden="true"></div>
   <dialog id="dialog" aria-labelledby="dialog-heading"></dialog>
-  <script type="module" src="./app-OJKYFH55.js"></script>
+  <script type="module" src="./app-JD277ZTJ.js"></script>
 </body>
 </html>
