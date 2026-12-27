@@ -122,6 +122,15 @@ console.log('\nTest Suite 6: Categories and Color Assignment');
 assert(defaultData.categories && defaultData.categories.length >= 5, `Has default category presets (count: ${defaultData.categories.length})`);
 assert(defaultData.settings.showCategoryTitles === true, 'Category titles enabled by default');
 
+const independentSheet = createDefaultNotesheetData('Independent sheet');
+independentSheet.categories[0].name = 'Custom name';
+assert(defaultData.categories[0].name === 'Formulas', 'Renaming a category stays on its sheet');
+
+const categorylessContent = JSON.stringify({ pages: [] });
+const legacyCategories = store.deserialize(categorylessContent);
+legacyCategories.categories[0].color = '#000000';
+assert(store.deserialize(categorylessContent).categories[0].color === '#2563eb', 'Legacy sheets get independent category colors');
+
 const formulaCat = defaultData.categories.find(c => c.name === 'Formulas');
 assert(!!formulaCat, `Found "Formulas" category with color ${formulaCat?.color}`);
 

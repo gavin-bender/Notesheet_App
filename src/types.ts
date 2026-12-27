@@ -71,6 +71,10 @@ export const DEFAULT_CATEGORIES: NotesheetCategory[] = [
   { id: 'cat-constants', name: 'Constants', color: '#dc2626' }       // Red
 ];
 
+export function createDefaultCategories(): NotesheetCategory[] {
+  return DEFAULT_CATEGORIES.map(category => ({ ...category }));
+}
+
 export const DEFAULT_NOTESHEET_SETTINGS: NotesheetSettings = {
   pageSize: 'letter',
   orientation: 'portrait',
@@ -108,7 +112,7 @@ export function createDefaultNotesheetData(title = 'Exam Notesheet'): NotesheetD
     id: 'sheet-' + Date.now().toString(36),
     title,
     settings: { ...DEFAULT_NOTESHEET_SETTINGS },
-    categories: [...DEFAULT_CATEGORIES],
+    categories: createDefaultCategories(),
     pages: [
       {
         id: 'front',

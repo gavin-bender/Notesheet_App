@@ -1,6 +1,6 @@
 import { App, TFile, normalizePath } from 'obsidian';
 import { getNotesheetPayload, serializeNotesheet } from './NotesheetFormat';
-import { NotesheetData, createDefaultNotesheetData, DEFAULT_CATEGORIES } from '../types';
+import { NotesheetData, createDefaultNotesheetData, createDefaultCategories } from '../types';
 
 function ensureFrontAndBack(data: NotesheetData): NotesheetData {
   if (!data.pages.some(page => page.id === 'front')) {
@@ -38,7 +38,7 @@ export class NotesheetStore {
         if (parsed && parsed.pages) {
           // Backward compatibility for categories
           if (!parsed.categories || !Array.isArray(parsed.categories)) {
-            parsed.categories = [...DEFAULT_CATEGORIES];
+            parsed.categories = createDefaultCategories();
           }
           if (parsed.settings) {
             if (parsed.settings.showCategoryTitles === undefined) {
@@ -90,7 +90,7 @@ export class NotesheetStore {
       const parsed = JSON.parse(content) as NotesheetData;
       if (parsed && parsed.pages) {
         if (!parsed.categories || !Array.isArray(parsed.categories)) {
-          parsed.categories = [...DEFAULT_CATEGORIES];
+          parsed.categories = createDefaultCategories();
         }
         if (parsed.settings) {
           if (parsed.settings.showCategoryTitles === undefined) {

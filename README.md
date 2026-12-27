@@ -108,7 +108,7 @@ The browser app opens directly from a static site. Create a sheet, add cards to 
 - **Import** opens an existing `.notesheet.md` as a new editable sheet. Text from linked cards comes with the sheet as a standalone copy. Vault links, attachments, and live sync are specific to the Obsidian plugin.
 - **Import** also opens ordinary Markdown files. Pick the blocks you want and choose a side to add them to the current sheet.
 - **Download editable file** saves a `.notesheet.md` that can be opened by the web app or Obsidian plugin. The browser autosaves sheets on the current device and site. Download an editable copy for backups or to switch devices.
-- **Settings** opens the top-right card with layout controls and saved sheets.
+- **Settings** opens the top-right card with layout controls and saved sheets. Choose **Manage categories** to add, rename, recolor, or remove a category for the current sheet. Assign it from the card editor’s **Category** field.
 - **Print / PDF** opens the browser print dialog. Use **Save as PDF** there for a PDF copy. The web edition lays out the front and back as two pages. If a side exceeds the page limit, move cards or adjust the layout before printing.
 
 From the same checkout, use Node.js 22 or newer to build the web edition:

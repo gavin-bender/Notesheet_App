@@ -1,19 +1,7 @@
 import { onUiAction } from '../utils/uiAction';
 import { App, Modal, Notice } from 'obsidian';
+import { CATEGORY_COLORS, replaceCategories } from '../categories';
 import { NotesheetCategory, NotesheetData } from '../types';
-
-const COLOR_PRESETS = [
-  { name: 'Blue', color: '#2563eb' },
-  { name: 'Green', color: '#16a34a' },
-  { name: 'Purple', color: '#9333ea' },
-  { name: 'Amber', color: '#d97706' },
-  { name: 'Red', color: '#dc2626' },
-  { name: 'Teal', color: '#0d9488' },
-  { name: 'Pink', color: '#db2777' },
-  { name: 'Indigo', color: '#4f46e5' },
-  { name: 'Orange', color: '#ea580c' },
-  { name: 'Gray', color: '#4b5563' }
-];
 
 export class CategoryManagerModal extends Modal {
   private data: NotesheetData;
@@ -70,7 +58,7 @@ export class CategoryManagerModal extends Modal {
 
       // Color presets palette
       const palette = row.createDiv({ cls: 'category-color-presets' });
-      for (const preset of COLOR_PRESETS.slice(0, 5)) {
+      for (const preset of CATEGORY_COLORS.slice(0, 5)) {
         const swatch = palette.createSpan({ cls: 'color-swatch' });
         swatch.style.backgroundColor = preset.color;
         swatch.title = preset.name;
@@ -88,15 +76,7 @@ export class CategoryManagerModal extends Modal {
       });
       delBtn.title = 'Delete category';
       delBtn.addEventListener('click', onUiAction(async () => {
-        this.data.categories = this.data.categories.filter(c => c.id !== cat.id);
-        // Clear category from cards that had this category
-        for (const page of this.data.pages) {
-          for (const item of page.items) {
-            if (item.categoryId === cat.id) {
-              item.categoryId = undefined;
-            }
-          }
-        }
+        replaceCategories(this.data, this.data.categories.filter(category => category.id !== cat.id));
         await this.onSave();
         this.render();
       }));
@@ -111,7 +91,7 @@ export class CategoryManagerModal extends Modal {
       placeholder: 'New category name (e.g. Key Theorems)'
     });
 
-    let selectedColor = COLOR_PRESETS[this.data.categories.length % COLOR_PRESETS.length].color;
+    let selectedColor = CATEGORY_COLORS[this.data.categories.length % CATEGORY_COLORS.length].color;
 
     const newColorInput = addSection.createEl('input', {
       type: 'color',

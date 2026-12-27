@@ -1,6 +1,8 @@
+import { replaceCategories } from '../categories';
 import { serializeNotesheet } from '../storage/NotesheetFormat';
 import type { NotesheetData, NotesheetItem, NotesheetPage } from '../types';
 import { getItemColumn, moveSheetCard } from '../view/CardPlacement';
+import { renderCategoryEditor } from './categoryEditor';
 import { button, element, label, select } from './dom';
 import { LocalSheets } from './localSheets';
 import { renderPages, fitPages } from './pages';
@@ -357,6 +359,24 @@ document.addEventListener('pointerdown', event => {
   }
 });
 
+document.querySelector('#manage-categories')!.addEventListener('click', () => {
+  showSettings(false);
+  settingsButton.focus();
+  const form = openDialog('Manage categories');
+  const readCategories = renderCategoryEditor(form, sheet.categories);
+  dialogActions(form, 'Save categories');
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const categories = readCategories();
+    if (!categories) return;
+    replaceCategories(sheet, categories);
+    dialog.close();
+    save();
+    refreshPages();
+  });
+});
+
 document.querySelector('#import-button')!.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0];
@@ -406,6 +426,7 @@ for (const input of controls) {
       case 'margins': settings.margins = input.value === 'normal' || input.value === 'tight' ? input.value : 'compact'; break;
       case 'autoFitPage': settings.autoFitPage = (input as HTMLInputElement).checked; break;
       case 'showBorders': settings.showBorders = (input as HTMLInputElement).checked; break;
+      case 'showCategoryTitles': settings.showCategoryTitles = (input as HTMLInputElement).checked; break;
     }
     save();
     refreshPages();

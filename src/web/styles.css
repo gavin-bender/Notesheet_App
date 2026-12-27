@@ -107,7 +107,7 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 }
 .settings-card .checkbox { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
 .sheet-library-label { display: block; margin-bottom: 4px; }
-.new-sheet { width: 100%; margin-top: 7px; color: var(--accent-hover); }
+.new-sheet, .settings-action { width: 100%; margin-top: 7px; color: var(--accent-hover); }
 .new-sheet span { font-size: 1.13em; }
 
 .workspace { padding: 20px clamp(16px, 3.2vw, 48px) 44px; min-width: 0; }
@@ -202,7 +202,8 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 .normal-density .paper-grid { gap: 10px; }
 .normal-density .paper-column { gap: 7px; }
 .normal-density .paper-card { padding: 6px 8px; }
-.paper-category { font-size: .83em; color: #555167; font-weight: 650; }
+.paper-category { display: flex; align-items: baseline; gap: .35em; font-size: .83em; color: #555167; font-weight: 650; }
+.paper-category::before { content: ""; flex: 0 0 .55em; height: .55em; border-radius: 50%; background: var(--card-accent); }
 .paper-card-title { font-size: 1.06em; line-height: 1.18; margin: 0 0 .13em; }
 .paper-card-body > :first-child { margin-top: 0; }
 .paper-card-body > :last-child { margin-bottom: 0; }
@@ -267,6 +268,13 @@ dialog h2 { margin: 0 0 16px; font-size: 1.3rem; letter-spacing: -.035em; }
 .field-hint { margin: -6px 0 13px; font-size: .75rem; color: var(--muted); }
 dialog textarea { resize: vertical; font: .85rem/1.42 ui-monospace, monospace; }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.category-help, .category-empty { margin: 0 0 12px; color: var(--muted); font-size: .83rem; }
+.category-list { display: grid; gap: 7px; }
+.category-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.category-row input[type="text"] { min-width: 0; }
+.category-row input.category-color { width: 42px; padding: 4px; cursor: pointer; }
+.remove-category { color: #a12f3c; }
+.add-category { margin-top: 10px; color: var(--accent-hover); }
 .card-order { display: flex; flex-wrap: wrap; gap: 8px; }
 .danger { margin-right: auto; color: #a12f3c; }
 .field-error { color: #a12f3c; font-size: .84rem; }

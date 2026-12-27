@@ -97,9 +97,24 @@ try {
     }
   }
 
+  async function openCategories() {
+    await openSettings();
+    await page.getByRole('button', { name: 'Manage categories' }).click();
+    const manager = page.getByRole('dialog', { name: 'Manage categories' });
+    await manager.waitFor();
+    return manager;
+  }
+
   await title.fill('EECS 203 Final Review');
+  let manager = await openCategories();
+  await manager.getByRole('button', { name: '+ Add category' }).click();
+  await manager.getByRole('group', { name: 'New category' }).getByLabel('Category name').fill('Proof techniques');
+  await manager.getByRole('group', { name: 'Proof techniques' }).getByLabel('Category color').fill('#0d9488');
+  await manager.getByRole('button', { name: 'Save categories' }).click();
+
   await page.getByRole('button', { name: 'Add card to front', exact: true }).click();
   await page.getByLabel('Card title').fill('Set identities');
+  await page.getByLabel('Category', { exact: true }).selectOption({ label: 'Proof techniques' });
   await page.getByLabel('Markdown', { exact: true }).fill(
     'A set identity is $A \\cup A = A$.\n\n' +
     '| Operation | Rule |\n| --- | --- |\n| Union | Idempotent |\n\n' +
@@ -119,6 +134,24 @@ try {
   await page.getByRole('button', { name: 'Add 1 block' }).click();
   await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Edit Ignore this' }).count(), 0);
+  await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).click();
+  await page.getByLabel('Category', { exact: true }).selectOption({ label: 'Proof techniques' });
+  await page.getByRole('button', { name: 'Save card' }).click();
+
+  manager = await openCategories();
+  await manager.getByRole('group', { name: 'Proof techniques' }).getByLabel('Category name').fill('Proof strategies');
+  await manager.getByRole('group', { name: 'Proof strategies' }).getByLabel('Category color').fill('#4338ca');
+  await manager.getByRole('button', { name: 'Save categories' }).click();
+  for (const side of [front, back]) {
+    assert.equal(await side.locator('.paper-category').textContent(), 'Proof strategies');
+    assert.equal(await side.locator('.paper-card').evaluate(card => card.style.getPropertyValue('--card-accent')), '#4338ca');
+  }
+  await openSettings();
+  await page.getByLabel('Category titles', { exact: true }).uncheck();
+  assert.equal(await page.locator('.paper-category').count(), 0);
+  assert.equal(await front.locator('.paper-card').evaluate(card => card.style.getPropertyValue('--card-accent')), '#4338ca');
+  await page.getByLabel('Category titles', { exact: true }).check();
+  await title.click();
 
   await attach('a.notesheet.md', 'corrupted backup');
   await page.getByText('This notesheet file could not be read.').waitFor();
@@ -126,6 +159,7 @@ try {
 
   await page.reload();
   assert.equal(await title.inputValue(), 'EECS 203 Final Review');
+  assert.equal(await front.locator('.paper-category').textContent(), 'Proof strategies');
   await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
   await page.locator('#print-button').evaluate(button => {
     window.print = () => { button.dataset.testPrinted = 'yes'; };
@@ -146,10 +180,24 @@ try {
   const backup = await download();
   assert.equal(backup.filename, 'EECS 203 Final Review.notesheet.md');
   assert.equal(backup.data.pages[1].items[0].title, 'Pigeonhole principle');
+  const proofCategory = backup.data.categories.find(category => category.name === 'Proof strategies');
+  assert.equal(proofCategory.color, '#4338ca');
+  assert.equal(backup.data.pages[0].items[0].categoryId, proofCategory.id);
+  assert.equal(backup.data.pages[1].items[0].categoryId, proofCategory.id);
   const linked = backup.source.replace('"sourceFile": ""', '"sourceFile": "Lectures/Sets.md"')
     .replace('"blockId": ""', '"blockId": "ns-sets"').replace(/\n/g, '\r\n');
   await attach('from-obsidian.notesheet.md', linked);
   await page.getByText('Imported as a new editable sheet.').waitFor();
+  assert.equal(await front.locator('.paper-category').textContent(), 'Proof strategies');
+  manager = await openCategories();
+  await manager.getByRole('button', { name: 'Remove Proof strategies' }).click();
+  await manager.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await front.locator('.paper-category').textContent(), 'Proof strategies');
+  manager = await openCategories();
+  await manager.getByRole('button', { name: 'Remove Proof strategies' }).click();
+  await manager.getByRole('button', { name: 'Save categories' }).click();
+  assert.equal(await page.locator('.paper-category').count(), 0);
+  await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
   await front.getByRole('button', { name: 'Edit Set identities' }).click();
   await page.getByLabel('Card title').fill('Set laws');
   await page.getByLabel('Side', { exact: true }).selectOption('back');
@@ -161,6 +209,8 @@ try {
   assert.equal(cards[1].title, 'Set laws');
   assert.equal(cards[1].sourceFile, '');
   assert.equal(cards[1].blockId, '');
+  assert.ok(cards.every(card => !card.categoryId));
+  assert.ok(edited.data.categories.every(category => category.id !== proofCategory.id));
   assert.equal(edited.data.pages[0].items.length, 0);
 
   await back.getByRole('button', { name: 'Edit Set laws' }).click();
@@ -187,6 +237,7 @@ try {
   await page.getByLabel('On this device').selectOption(backup.data.id);
   await title.click();
   await front.getByRole('button', { name: 'Edit Set identities' }).waitFor();
+  assert.equal(await front.locator('.paper-category').textContent(), 'Proof strategies');
 
   const secondTab = await context.newPage();
   await secondTab.goto(url);
@@ -239,8 +290,8 @@ try {
   await storageOff.close();
 
   console.log(useWebKit
-    ? 'WebKit checks passed for the Settings card, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
-    : 'Chrome checks passed for the Settings card, Markdown and LaTeX, imports, editable downloads, local autosave, drag and drop, and two-page Letter and A4 PDFs.');
+    ? 'WebKit checks passed for the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
+    : 'Chrome checks passed for the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, drag and drop, and two-page Letter and A4 PDFs.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
