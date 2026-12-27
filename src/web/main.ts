@@ -166,6 +166,14 @@ function editCard(from: Side, item?: NotesheetItem): void {
   const actions = dialogActions(form, 'Save card');
 
   if (item) {
+    const otherSide: Side = from === 'front' ? 'back' : 'front';
+    const saveButton = actions.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const move = button(`Move to ${sideNames[otherSide].toLowerCase()}`, () => {
+      if (saveButton.disabled) return;
+      side.value = otherSide;
+      saveButton.click();
+    });
+    form.insertBefore(move, error);
     const remove = button('Delete card', () => {
       if (!window.confirm('Delete this card from the sheet?')) return;
       page.items = page.items.filter(card => card !== item);
