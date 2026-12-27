@@ -28,6 +28,7 @@ const dialog = document.querySelector<HTMLDialogElement>('#dialog')!;
 const local = new LocalSheets();
 let sheet: NotesheetData = local.sheets.get(local.activeId) ?? Array.from(local.sheets.values())[0] ?? newSheet(undefined, local.defaultLayout);
 let layoutFrame = 0;
+let cancelCardDrag: (() => void) | undefined;
 
 function save(): void {
   const outcome = local.save(sheet);
@@ -98,7 +99,8 @@ function scheduleFit(): void {
 
 function refreshPages(): void {
   paperStyle.textContent = `@page { size: ${sheet.settings.pageSize === 'a4' ? 'A4' : 'letter'} ${sheet.settings.orientation}; margin: 0; }`;
-  renderPages(paperList, sheet, {
+  cancelCardDrag?.();
+  cancelCardDrag = renderPages(paperList, sheet, {
     add: side => editCard(side),
     edit: editCard,
     move: (from, id, to, column, before) => {
@@ -113,6 +115,7 @@ function refreshPages(): void {
 }
 
 function openDialog(title: string): HTMLFormElement {
+  cancelCardDrag?.();
   const heading = element('h2', '', title);
   heading.id = 'dialog-heading';
   const form = element('form');
@@ -403,6 +406,7 @@ document.querySelector('#default-layout')!.addEventListener('click', () => {
   settingsButton.focus();
 });
 printButton.addEventListener('click', () => {
+  cancelCardDrag?.();
   openPrintPreview(dialog, paperList, document.querySelector<HTMLElement>('#print-output')!, sheet.settings);
 });
 window.addEventListener('beforeprint', checkFit);

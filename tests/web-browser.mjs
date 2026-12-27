@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import { chromium, webkit } from 'playwright-core';
+import { testTouchDrag } from './web-touch.mjs';
 
 const root = new URL('../dist/web/', import.meta.url);
 const types = {
@@ -424,10 +425,11 @@ try {
   ]);
   assert.equal(fallback.suggestedFilename(), 'Still downloadable.notesheet.md');
   await storageOff.close();
+  await testTouchDrag(browser, url, useWebKit);
 
   console.log(useWebKit
-    ? 'WebKit checks passed for drag handles and precise card placement, Trace Print preview, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
-    : 'Chrome checks passed for drag handles and precise card placement, Trace Print, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and two-page Letter and A4 PDFs.');
+    ? 'WebKit checks passed for touch pointer handling, drag handles and precise card placement, Trace Print preview, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
+    : 'Chrome checks passed for phone and tablet touch dragging, drag handles and precise card placement, Trace Print, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and two-page Letter and A4 PDFs.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

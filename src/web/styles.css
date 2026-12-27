@@ -222,6 +222,7 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 .paper-card-body .katex-display { overflow: auto hidden; }
 .paper-card-body a { color: #43348a; }
 .card-drag-handle {
+  position: relative;
   float: left;
   display: grid;
   place-items: center;
@@ -231,10 +232,31 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
   color: var(--muted);
   border-radius: 3px;
   cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .card-drag-handle .paper-icon { width: 14px; height: 14px; pointer-events: none; }
 .card-drag-handle:hover { color: var(--accent); background: #eee9f9; }
 .card-drag-handle:active { cursor: grabbing; }
+@media (any-pointer: coarse) {
+  #pages .card-drag-handle {
+    width: calc(23px / var(--paper-display-zoom, 1));
+    height: calc(21px / var(--paper-display-zoom, 1));
+    color: var(--accent-hover);
+    background: #f3effa;
+  }
+  #pages .card-drag-handle::after {
+    content: "";
+    position: absolute;
+    inset: calc(-4px / var(--paper-display-zoom, 1)) 0;
+  }
+  #pages .card-drag-handle .paper-icon {
+    width: calc(15px / var(--paper-display-zoom, 1));
+    height: calc(15px / var(--paper-display-zoom, 1));
+  }
+}
 .card-edit {
   position: absolute;
   top: 1px;
@@ -249,6 +271,27 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 @media (hover: none) { .card-edit { opacity: 1; } }
 
 .dragging { opacity: .4; }
+.touch-card-preview {
+  position: fixed;
+  z-index: 5;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(215px, calc(100vw - 24px));
+  padding: 6px 9px 6px 6px;
+  color: var(--accent-hover);
+  background: var(--white);
+  border: 1px solid #c6bce2;
+  border-radius: 6px;
+  box-shadow: 0 3px 12px #291f432b;
+  font-size: .8rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.touch-card-preview .paper-icon { flex-shrink: 0; }
 .paper-drop-indicator {
   position: absolute;
   z-index: 3;
@@ -318,7 +361,7 @@ dialog textarea { resize: vertical; font: .85rem/1.42 ui-monospace, monospace; }
 
 @media print {
   html, body { margin: 0; padding: 0; background: #fff; }
-  .app-header, .message, .page-panel-header, .paper-empty, .card-edit, .card-drag-handle, .paper-drop-indicator, dialog { display: none !important; }
+  .app-header, .message, .page-panel-header, .paper-empty, .card-edit, .card-drag-handle, .paper-drop-indicator, .touch-card-preview, dialog { display: none !important; }
   .workspace, .page-list, .page-panel, .paper-stage { display: block; margin: 0; padding: 0; max-width: none; overflow: visible; }
   .page-panel:not(:last-child) { break-after: page; }
   .sheet-paper { zoom: 1 !important; border-radius: 0; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
