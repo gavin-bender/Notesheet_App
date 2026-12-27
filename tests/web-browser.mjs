@@ -47,7 +47,7 @@ try {
   const back = page.locator('#pages [data-side="back"]');
   const settingsButton = page.getByRole('button', { name: 'Settings', exact: true });
   const settingsCard = page.locator('#settings-card');
-  const pluginLink = page.getByRole('link', { name: 'Get Obsidian Plugin', exact: true });
+  const pluginLink = page.locator('.sheet-meta').getByRole('link', { name: 'Obsidian plugin', exact: true });
   assert.equal(await pluginLink.getAttribute('href'), 'https://community.obsidian.md/plugins/notesheet');
   assert.equal(await pluginLink.getAttribute('target'), '_blank');
   assert.ok(await pluginLink.isVisible());

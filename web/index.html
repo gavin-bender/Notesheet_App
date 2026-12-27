@@ -15,9 +15,11 @@
       <div class="document-header">
         <label for="sheet-title" class="visually-hidden">Sheet title</label>
         <input id="sheet-title" type="text" placeholder="Untitled notesheet" spellcheck="false">
-        <p id="save-status" class="save-status" role="status"></p>
+        <div class="sheet-meta">
+          <p id="save-status" class="save-status" role="status"></p>
+          <a class="plugin-link" href="https://community.obsidian.md/plugins/notesheet" target="_blank" rel="noopener noreferrer">Obsidian plugin</a>
+        </div>
       </div>
-      <a class="plugin-link" href="https://community.obsidian.md/plugins/notesheet" target="_blank" rel="noopener noreferrer">Get Obsidian Plugin</a>
       <div class="header-actions">
         <input type="file" id="file-input" accept=".md,.markdown,.notesheet,.json,text/markdown" hidden>
         <button id="import-button" type="button">Import</button>
