@@ -4,17 +4,17 @@ import { NotesheetItem } from '../types';
 
 export class BlockPickerModal extends Modal {
   private blockManager: BlockManager;
-  private onSelectBlock: (item: NotesheetItem, targetPageId: string) => void;
+  private onSelectBlock: (item: NotesheetItem, targetPageId: string) => Promise<void>;
   private targetPageId: string;
   private files: TFile[] = [];
-  private selectedFile: TFile | null = null;
-  private blocks: Array<{ content: string; blockId: string; title: string }> = [];
+  private selectionVersion = 0;
+  private linking = false;
 
   constructor(
     app: App,
     blockManager: BlockManager,
     defaultTargetPageId: string,
-    onSelectBlock: (item: NotesheetItem, targetPageId: string) => void
+    onSelectBlock: (item: NotesheetItem, targetPageId: string) => Promise<void>
   ) {
     super(app);
     this.blockManager = blockManager;
@@ -59,82 +59,24 @@ export class BlockPickerModal extends Modal {
     const blocksContainer = contentEl.createDiv({ cls: 'notesheet-picker-blocks' });
 
     selectEl.addEventListener('change', async () => {
-      const selectedPath = selectEl.value;
-      if (!selectedPath) {
-        blocksContainer.empty();
-        return;
-      }
+      const selection = ++this.selectionVersion;
+      blocksContainer.empty();
+      const file = this.app.vault.getAbstractFileByPath(selectEl.value);
+      if (!(file instanceof TFile)) return;
 
-      const file = this.app.vault.getAbstractFileByPath(selectedPath);
-      if (file instanceof TFile) {
-        this.selectedFile = file;
-        await this.loadBlocksForFile(file, blocksContainer);
+      try {
+        const source = await this.app.vault.read(file);
+        if (selection === this.selectionVersion) this.renderBlocks(file, source, blocksContainer);
+      } catch (error) {
+        if (selection === this.selectionVersion) new Notice('Could not read "' + file.basename + '".');
+        console.error('Could not read the Notesheet source note:', error);
       }
     });
   }
 
-  private async loadBlocksForFile(file: TFile, container: HTMLElement): Promise<void> {
-    container.empty();
+  private renderBlocks(file: TFile, source: string, container: HTMLElement): void {
     container.createEl('h3', { text: `Blocks & Sections in "${file.basename}"` });
-
-    const content = await this.app.vault.read(file);
-    const lines = content.split('\n');
-
-    // Split into paragraphs / code blocks / math blocks / headings
-    const extracted: Array<{ content: string; blockId: string; title: string }> = [];
-
-    let currentChunk: string[] = [];
-    let inCodeOrMath = false;
-
-    const flushChunk = () => {
-      if (currentChunk.length > 0) {
-        const text = currentChunk.join('\n').trim();
-        if (text && text.length > 3) {
-          // Check for existing block ID
-          const match = text.match(/\s+\^([a-zA-Z0-9_-]+)$/);
-          const blockId = match ? match[1] : '';
-          const cleanText = match ? text.substring(0, match.index).trim() : text;
-          const title = this.blockManager.inferTitle(cleanText, file.basename);
-
-          extracted.push({
-            content: cleanText,
-            blockId,
-            title
-          });
-        }
-        currentChunk = [];
-      }
-    };
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-
-      if (line.trim().startsWith('```') || line.trim().startsWith('$$')) {
-        inCodeOrMath = !inCodeOrMath;
-        currentChunk.push(line);
-        if (!inCodeOrMath) {
-          flushChunk();
-        }
-        continue;
-      }
-
-      if (inCodeOrMath) {
-        currentChunk.push(line);
-        continue;
-      }
-
-      // If line is empty or is a heading, flush
-      if (line.trim() === '' || line.match(/^#{1,6}\s+/)) {
-        flushChunk();
-        if (line.match(/^#{1,6}\s+/)) {
-          currentChunk.push(line);
-          flushChunk();
-        }
-      } else {
-        currentChunk.push(line);
-      }
-    }
-    flushChunk();
+    const extracted = this.blockManager.readBlocks(source);
 
     if (extracted.length === 0) {
       container.createEl('p', { text: 'No content blocks found in this note.' });
@@ -144,9 +86,10 @@ export class BlockPickerModal extends Modal {
     const listEl = container.createDiv({ cls: 'notesheet-picker-list' });
 
     for (const blk of extracted) {
+      const title = this.blockManager.inferTitle(blk.content, file.basename);
       const cardEl = listEl.createDiv({ cls: 'notesheet-picker-card' });
       const topBar = cardEl.createDiv({ cls: 'notesheet-picker-card-top' });
-      topBar.createEl('strong', { text: blk.title });
+      topBar.createEl('strong', { text: title });
 
       if (blk.blockId) {
         topBar.createEl('span', { text: `^${blk.blockId}`, cls: 'notesheet-badge' });
@@ -161,36 +104,38 @@ export class BlockPickerModal extends Modal {
       });
 
       addBtn.addEventListener('click', async () => {
-        let blockId = blk.blockId;
+        if (this.linking) return;
+        this.linking = true;
+        addBtn.disabled = true;
+        const target = this.targetPageId;
+        try {
+          const blockId = await this.blockManager.linkBlock(file, source, blk);
+          const newItem: NotesheetItem = {
+            id: 'item-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            sourceFile: file.path,
+            blockId,
+            title,
+            content: blk.content,
+            column: 0,
+            order: Date.now(),
+            updatedAt: Date.now()
+          };
 
-        // If block didn't have an ID in the file, generate one and update the file
-        if (!blockId && this.selectedFile) {
-          blockId = this.blockManager.generateBlockId();
-          const fileText = await this.app.vault.read(this.selectedFile);
-          const updated = this.blockManager.updateBlockInContent(fileText, blockId, blk.content);
-          await this.app.vault.modify(this.selectedFile, updated);
-          new Notice(`Added anchor ^${blockId} to "${this.selectedFile.basename}"`);
+          await this.onSelectBlock(newItem, target);
+          new Notice(`Added "${title}" to ${target === 'front' ? 'Page 1 (Front)' : 'Page 2 (Back)'}`);
+          this.close();
+        } catch (error) {
+          new Notice(error instanceof Error ? error.message : 'Could not link the source block.');
+        } finally {
+          addBtn.disabled = false;
+          this.linking = false;
         }
-
-        const newItem: NotesheetItem = {
-          id: 'item-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-          sourceFile: this.selectedFile ? this.selectedFile.path : '',
-          blockId,
-          title: blk.title,
-          content: blk.content,
-          column: 0,
-          order: Date.now(),
-          updatedAt: Date.now()
-        };
-
-        this.onSelectBlock(newItem, this.targetPageId);
-        new Notice(`Added "${blk.title}" to ${this.targetPageId === 'front' ? 'Page 1 (Front)' : 'Page 2 (Back)'}`);
-        this.close();
       });
     }
   }
 
   onClose() {
+    this.selectionVersion++;
     const { contentEl } = this;
     contentEl.empty();
   }

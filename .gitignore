@@ -3,3 +3,5 @@ dist/
 dist-test.mjs
 .DS_Store
 *.log
+/main.js
+/styles.css

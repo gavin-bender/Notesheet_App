@@ -1,4 +1,5 @@
-import { App, Editor, TFile } from 'obsidian';
+import { App, Editor, MarkdownView, TFile } from 'obsidian';
+import { insertBlockAnchor, lineBreak, NoteBlock, readNoteBlocks, uniqueNoteBlock } from './NoteBlocks';
 
 export interface BlockExtraction {
   blockId: string;
@@ -92,187 +93,114 @@ export class BlockManager {
     return fallback;
   }
 
-  /**
-   * Extracts or ensures a block ID from the user's selected text in an active editor.
-   * If the block does not have an ID, one is added to the editor.
-   */
-  public extractOrAttachBlockId(editor: Editor, file: TFile): BlockExtraction {
-    let selection = editor.getSelection();
-
-    // If nothing selected, select the entire current line / block
-    if (!selection) {
-      const cursor = editor.getCursor();
-      const lineText = editor.getLine(cursor.line);
-      selection = lineText;
-      editor.setSelection(
-        { line: cursor.line, ch: 0 },
-        { line: cursor.line, ch: lineText.length }
-      );
-    }
-
-    selection = selection.trim();
-
-    // Check if selection already ends with a block identifier: ^some-id
-    const blockIdMatch = selection.match(/\s+\^([a-zA-Z0-9_-]+)$/);
-
-    if (blockIdMatch) {
-      const blockId = blockIdMatch[1];
-      const cleanContent = selection.substring(0, blockIdMatch.index).trim();
-      return {
-        blockId,
-        content: cleanContent,
-        inferredTitle: this.inferTitle(cleanContent, file.basename)
-      };
-    }
-
-    // Create a new block ID
-    const newBlockId = this.generateBlockId();
-    const updatedSelection = `${selection} ^${newBlockId}`;
-
-    // Replace the selection in the editor to persist the block ID
-    editor.replaceSelection(updatedSelection);
-
-    return {
-      blockId: newBlockId,
-      content: selection,
-      inferredTitle: this.inferTitle(selection, file.basename)
-    };
+  public readBlocks(source: string): NoteBlock[] {
+    return readNoteBlocks(source);
   }
 
-  /**
-   * Finds the content of a block with the given blockId inside fileContent.
-   * Returns null if not found.
-   */
+  public extractOrAttachBlockId(editor: Editor, file: TFile): BlockExtraction | null {
+    const source = editor.getValue();
+    const from = editor.posToOffset(editor.getCursor('from'));
+    const to = editor.posToOffset(editor.getCursor('to'));
+    const firstContent = from + (source.slice(from, to).match(/^\s*/)?.[0].length ?? 0);
+    const lastContent = from + source.slice(from, to).trimEnd().length;
+    const blocks = readNoteBlocks(source);
+    const block = blocks.find(candidate =>
+      candidate.start <= firstContent && candidate.anchorEnd >= Math.max(firstContent, lastContent)
+    );
+    if (!block) return null;
+
+    const blockId = this.getBlockId(blocks, block, source);
+    if (blockId !== block.blockId) {
+      this.replaceEditorText(editor, source, insertBlockAnchor(source, block, blockId));
+    }
+    return { blockId, content: block.content, inferredTitle: this.inferTitle(block.content, file.basename) };
+  }
+
+  public async linkBlock(file: TFile, snapshot: string, block: NoteBlock): Promise<string> {
+    const blockId = this.getBlockId(readNoteBlocks(snapshot), block, snapshot);
+    await this.modifySource(file, source => {
+      if (source !== snapshot) throw new Error('The source note changed. Select the block again.');
+      return block.blockId ? source : insertBlockAnchor(source, block, blockId);
+    });
+    return blockId;
+  }
+
+  private getBlockId(blocks: NoteBlock[], block: NoteBlock, source: string): string {
+    if (block.blockId) {
+      if (!uniqueNoteBlock(blocks, block.blockId)) {
+        throw new Error('This block ID is used more than once in the source note.');
+      }
+      return block.blockId;
+    }
+
+    let blockId = this.generateBlockId();
+    while (source.includes('^' + blockId)) blockId = this.generateBlockId();
+    return blockId;
+  }
+
   public findBlockContent(fileContent: string, blockId: string): string | null {
-    if (!blockId || !fileContent) return null;
-
-    // Search for line containing ^blockId
-    const escapedId = blockId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const lines = fileContent.split('\n');
-
-    let targetLineIdx = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (new RegExp(`\\^${escapedId}\\s*$`).test(lines[i])) {
-        targetLineIdx = i;
-        break;
-      }
-    }
-
-    if (targetLineIdx === -1) {
-      // Fallback: look for ^blockId anywhere in a line
-      for (let i = 0; i < lines.length; i++) {
-        if (lines[i].includes(`^${blockId}`)) {
-          targetLineIdx = i;
-          break;
-        }
-      }
-    }
-
-    if (targetLineIdx === -1) return null;
-
-    // Check what kind of block this is:
-    // 1. Math block ending with $$ ^blockId
-    if (lines[targetLineIdx].trim().startsWith('$$') || lines[targetLineIdx].includes('$$')) {
-      let startIdx = targetLineIdx;
-      // If the target line does not have the opening $$, walk backwards to find it
-      const hasBothDelimiters = (lines[targetLineIdx].match(/\$\$/g) || []).length >= 2;
-      if (!hasBothDelimiters) {
-        let curr = targetLineIdx - 1;
-        while (curr >= 0) {
-          if (lines[curr].includes('$$')) {
-            startIdx = curr;
-            break;
-          }
-          curr--;
-        }
-      }
-      const blockLines = lines.slice(startIdx, targetLineIdx + 1);
-      const text = blockLines.join('\n').replace(new RegExp(`\\s*\\^${escapedId}\\s*$`), '');
-      return text.trim();
-    }
-
-    // 2. Callout or blockquote: walks backwards through all '>'
-    if (lines[targetLineIdx].trim().startsWith('>')) {
-      let startIdx = targetLineIdx;
-      while (startIdx > 0 && lines[startIdx - 1].trim().startsWith('>')) {
-        startIdx--;
-      }
-      const blockLines = lines.slice(startIdx, targetLineIdx + 1);
-      const text = blockLines.join('\n').replace(new RegExp(`\\s*\\^${escapedId}\\s*$`), '');
-      return text.trim();
-    }
-
-    // 3. List item with nested items or standard paragraph:
-    // Walk backwards until empty line or header
-    let startIdx = targetLineIdx;
-    while (startIdx > 0) {
-      const prevLine = lines[startIdx - 1];
-      if (prevLine.trim() === '' || prevLine.match(/^#{1,6}\s+/)) {
-        break;
-      }
-      startIdx--;
-    }
-
-    const blockLines = lines.slice(startIdx, targetLineIdx + 1);
-    const fullBlockText = blockLines.join('\n');
-    const cleanedText = fullBlockText.replace(new RegExp(`\\s*\\^${escapedId}\\s*$`), '');
-    return cleanedText.trim();
+    return uniqueNoteBlock(readNoteBlocks(fileContent), blockId)?.content ?? null;
   }
 
-  /**
-   * Updates a block in the note content with new content, preserving the ^blockId.
-   */
-  public updateBlockInContent(fileContent: string, blockId: string, newContent: string): string {
-    const escapedId = blockId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const lines = fileContent.split('\n');
-
-    let targetLineIdx = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (new RegExp(`\\^${escapedId}\\s*$`).test(lines[i]) || lines[i].includes(`^${blockId}`)) {
-        targetLineIdx = i;
-        break;
-      }
+  public updateBlockInContent(
+    fileContent: string,
+    blockId: string,
+    newContent: string,
+    expectedContent?: string
+  ): string {
+    const block = uniqueNoteBlock(readNoteBlocks(fileContent), blockId);
+    if (!block) throw new Error('The source block is missing or its ID is ambiguous.');
+    if (expectedContent !== undefined && block.content !== expectedContent.replace(/\r\n/g, '\n').trim()) {
+      throw new Error('The source block changed while this card was open. Copy your edits before reopening the card.');
     }
 
-    if (targetLineIdx === -1) {
-      // If blockId wasn't found, append it at the end of the file
-      return `${fileContent.trimEnd()}\n\n${newContent.trim()} ^${blockId}\n`;
-    }
+    const content = newContent.trim().replace(/\r?\n/g, '\n');
+    if (block.content === content) return fileContent;
+    if (!content) throw new Error('A linked block needs content to keep its anchor.');
 
-    // Find the start line of this block
-    let startIdx = targetLineIdx;
-
-    // Check for math block
-    if (lines[targetLineIdx].includes('$$')) {
-      const hasBoth = (lines[targetLineIdx].match(/\$\$/g) || []).length >= 2;
-      if (!hasBoth) {
-        let curr = targetLineIdx - 1;
-        while (curr >= 0) {
-          if (lines[curr].includes('$$')) {
-            startIdx = curr;
-            break;
-          }
-          curr--;
-        }
-      }
-    } else if (lines[targetLineIdx].trim().startsWith('>')) {
-      while (startIdx > 0 && lines[startIdx - 1].trim().startsWith('>')) {
-        startIdx--;
-      }
+    const replacement = content.replace(/\n/g, lineBreak(fileContent));
+    const contentEnd = block.start + replacement.length;
+    const before = fileContent.slice(0, block.start);
+    let updated: string;
+    if (block.standaloneAnchor) {
+      updated = before + replacement + fileContent.slice(block.end);
     } else {
-      while (startIdx > 0) {
-        const prev = lines[startIdx - 1];
-        if (prev.trim() === '' || prev.match(/^#{1,6}\s+/)) {
-          break;
-        }
-        startIdx--;
-      }
+      const withoutAnchor = before + replacement + fileContent.slice(block.anchorEnd);
+      updated = insertBlockAnchor(withoutAnchor, { ...block, content, end: contentEnd }, blockId);
     }
 
-    const replacementWithId = `${newContent.trim()} ^${blockId}`;
-    const before = lines.slice(0, startIdx);
-    const after = lines.slice(targetLineIdx + 1);
+    const saved = uniqueNoteBlock(readNoteBlocks(updated), blockId);
+    if (saved?.start !== block.start || saved.content !== content) {
+      throw new Error('Save linked edits within a single Markdown block.');
+    }
+    return updated;
+  }
 
-    return [...before, replacementWithId, ...after].join('\n');
+  public async modifySource(file: TFile, transform: (source: string) => string): Promise<void> {
+    const openView = this.app.workspace.getLeavesOfType('markdown').map(leaf => leaf.view)
+      .find((view): view is MarkdownView =>
+        view instanceof MarkdownView && view.file === file && view.getMode() === 'source'
+      );
+
+    if (openView) {
+      const source = openView.editor.getValue();
+      this.replaceEditorText(openView.editor, source, transform(source));
+    } else {
+      await this.app.vault.process(file, transform);
+    }
+  }
+
+  private replaceEditorText(editor: Editor, source: string, updated: string): void {
+    if (source === updated) return;
+    let start = 0;
+    while (start < source.length && source[start] === updated[start]) start++;
+
+    let oldEnd = source.length;
+    let newEnd = updated.length;
+    while (oldEnd > start && newEnd > start && source[oldEnd - 1] === updated[newEnd - 1]) {
+      oldEnd--;
+      newEnd--;
+    }
+    editor.replaceRange(updated.slice(start, newEnd), editor.offsetToPos(start), editor.offsetToPos(oldEnd));
   }
 }

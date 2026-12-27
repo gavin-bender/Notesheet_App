@@ -1,9 +1,9 @@
 {
-  "id": "obsidian-notesheet",
+  "id": "notesheet",
   "name": "Notesheet",
-  "version": "1.17.0",
-  "minAppVersion": "0.15.0",
-  "description": "Exam notesheet organizer for Obsidian. Create 2-page (front & back) cheat sheets from note blocks with live two-way sync and exam print layout.",
+  "version": "1.18.0",
+  "minAppVersion": "1.16.2",
+  "description": "Organize linked note blocks into two-sided exam sheets and print them as PDFs or handwriting templates.",
   "author": "Gavin Bender",
   "authorUrl": "https://github.com/gavin-bender",
   "isDesktopOnly": false

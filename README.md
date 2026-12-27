@@ -1,4 +1,4 @@
-# Obsidian Notesheet Plugin 📝🎓
+# Notesheet
 
 An exam notesheet and cheat sheet organizer for [Obsidian](https://obsidian.md). Take blocks, formulas, theorems, and definitions from your vault notes and organize them onto an exam-ready notesheet formatted for printing.
 
@@ -14,7 +14,7 @@ An exam notesheet and cheat sheet organizer for [Obsidian](https://obsidian.md).
   - Use **More → Manage categories** to create, rename, and color categories.
 - **Select Blocks from Any Note**:
   - Right-click any selection or block in an open note: choose **"Notesheet: Add to Front (Page 1)"** or **"Notesheet: Add to Back (Page 2)"**.
-  - Use the Command Palette: `Notesheet: Add selected block to Notesheet (Front / Page 1)`.
+  - Use the Command Palette: `Notesheet: Add selected block to front (page 1)`.
   - Use **Add → Import from note** to preview and pull linked blocks from your vault.
 - **Seamless Two-Way Live Sync**:
   - **Edit in your note ➡️ Notesheet updates**: When you modify a block in your class notes, the notesheet card updates in real-time.
@@ -29,10 +29,16 @@ An exam notesheet and cheat sheet organizer for [Obsidian](https://obsidian.md).
 
 ---
 
+## Installation
+
+Notesheet 1.18.0 requires Obsidian 1.16.2 or later. To install a review build manually, copy `main.js`, `manifest.json`, and `styles.css` from its GitHub release into `.obsidian/plugins/notesheet/` in your vault, then restart Obsidian and enable **Notesheet** under **Settings → Community plugins**. Use your vault's configured folder if it differs from `.obsidian`.
+
+If you previously installed Notesheet under the `obsidian-notesheet` ID, disable that copy first and keep its folder and `data.json` in place. On first load, the new plugin copies your active sheet, new-sheet defaults, and other saved settings. Your existing notesheets open in the new version. Reassign any custom Notesheet hotkeys in **Settings → Hotkeys**, since Obsidian stores them by plugin ID.
+
 ## 🚀 Getting Started
 
 ### 1. Opening or Creating a Notesheet
-- Click the **Notesheet** icon on the left ribbon (or run `Notesheet: Create new exam Notesheet` from the Command Palette `Cmd/Ctrl + P`).
+- Click the **Notesheet** icon on the left ribbon (or run `Notesheet: Create exam sheet` from the Command Palette `Cmd/Ctrl + P`).
 - Give your notesheet a title (e.g. `Physics 240 Midterm`, `EECS 280 Exam Review`).
 - The interactive Notesheet view will open in a split leaf side-by-side with your notes.
 
@@ -40,7 +46,7 @@ An exam notesheet and cheat sheet organizer for [Obsidian](https://obsidian.md).
 There are two easy ways to populate your notesheet:
 - **Push from Note**:
   1. Open any class note.
-  2. Highlight a formula, table, or paragraph (or place your cursor on it).
+  2. Select text within a formula, table, or paragraph, or place your cursor in the block.
   3. Right-click and choose **"Notesheet: Add to Front (Page 1)"** or **"Notesheet: Add to Back (Page 2)"**.
   4. The block is immediately linked with a unique `^block-id` and placed on your cheat sheet.
 - **Pull from Sheet**:
@@ -61,13 +67,13 @@ There are two easy ways to populate your notesheet:
 - Drag within a column, across columns, or onto the other page. The insertion line shows where the card will land. The card's **More** menu also offers **Move up**, **Move down**, and a move to the other page.
 
 ### 5. Printing for the Exam
-1. Click the **Print / PDF** button on the toolbar.
+1. In desktop Obsidian, click **Print / PDF** on the toolbar.
 2. The print preview dialog opens with:
    - Page 1 printing the **Front** page.
    - Page 2 printing the **Back** page.
    - Exact paper size (US Letter or A4) with tight margins.
 3. For a handwritten sheet, turn on **Trace Print** in the preview. Both sides keep the card outlines and category colors, with blank headings and dotted writing guides.
-4. Click **Print / Save PDF**. Choose your printer or save a PDF from the system print dialog. The Obsidian command palette also offers **Print / Export to PDF (2 Pages)** for direct printing.
+4. Click **Print / Save PDF**. Choose your printer or save a PDF from the system print dialog. The Obsidian command palette also offers **Notesheet: Print or export both pages to PDF** for direct printing.
 
 ---
 
@@ -77,16 +83,24 @@ To build the plugin from source:
 
 ```bash
 # Install dependencies
-npm install
+npm ci
+
+# Build the release files and run the tests
+npm run build
+npm test
+npx tsc --noEmit
 
 # Run dev watch mode
 npm run dev
-
-# Build production bundle
-npm run build
 ```
 
-This generates:
+Set `NOTESHEET_DEV_PLUGIN_DIR` to an existing test vault plugin folder to copy watch builds there automatically. The production build writes its output to the project directory.
+
+The install needs three files:
 - `main.js`: Plugin logic and bundling
 - `manifest.json`: Obsidian plugin manifest
 - `styles.css`: Sheet styling and `@media print` rules
+
+## License
+
+[MIT](LICENSE)

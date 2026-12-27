@@ -12,6 +12,7 @@ export class App {}
 export class TFile {}
 export class Component {}
 export class ItemView {}
+export class MarkdownView {}
 export class Modal {}
 export class FuzzySuggestModal {
   constructor(app) {

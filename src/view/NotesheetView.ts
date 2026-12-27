@@ -91,11 +91,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   }
 
   public async setState(state: any, result?: ViewStateResult): Promise<void> {
-    if (result) {
-      await super.setState(state, result);
-    } else {
-      await super.setState(state);
-    }
+    await super.setState(state, result ?? { history: false });
 
     if (state?.file) {
       const file = this.app.vault.getAbstractFileByPath(state.file);
@@ -783,16 +779,10 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   public setupPrintContainer(mode: PrintMode = 'standard'): HTMLElement {
     this.cleanPrintContainer();
     const printContainer = document.body.createDiv({
-      cls: `print notesheet-print-container notesheet-print-layout density-${this.data.settings.density || 'compact'}`
+      cls: `print notesheet-print-container notesheet-print-layout paper-${this.data.settings.pageSize} margin-${this.data.settings.margins} density-${this.data.settings.density || 'compact'}`
     });
     printContainer.style.setProperty('--notesheet-font-size', `${this.data.settings.fontSize}pt`);
     printContainer.style.setProperty('--notesheet-columns', `${this.data.settings.columns}`);
-
-    // Inject dynamic @page style for margins and page size
-    const dynamicStyle = document.createElement('style');
-    dynamicStyle.id = 'notesheet-print-dynamic-style';
-    dynamicStyle.textContent = `@page { size: ${this.data.settings.pageSize} portrait; margin: ${this.paperMarginInches}in; }`;
-    document.head.appendChild(dynamicStyle);
 
     const pages = this.createPrintPageElements();
     // Print cards use the same content width and typography during measurement.
@@ -808,10 +798,13 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
 
   public cleanPrintContainer(): void {
     document.body.querySelector(':scope > .notesheet-print-container')?.remove();
-    document.getElementById('notesheet-print-dynamic-style')?.remove();
   }
 
   public printNotesheet(mode: PrintMode = 'standard'): void {
+    if (typeof window.print !== 'function') {
+      new Notice('Open this notesheet in desktop Obsidian to print or save a PDF.');
+      return;
+    }
     new Notice(mode === 'trace' ? 'Notesheet: Preparing Trace Print…' : 'Notesheet: Preparing 2-page print & PDF export…');
     this.setupPrintContainer(mode);
 

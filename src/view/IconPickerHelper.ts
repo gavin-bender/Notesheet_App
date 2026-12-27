@@ -118,8 +118,7 @@ export class FallbackIconPickerModal extends FuzzySuggestModal<string> {
       iconSpan.appendChild(svg);
     }
 
-    const nameSpan = el.createSpan({ text: `:luc_${item.item}:` });
-    nameSpan.style.marginLeft = '8px';
+    el.createSpan({ text: `:luc_${item.item}:`, cls: 'notesheet-icon-suggest-name' });
   }
 
   onChooseItem(item: string, evt: MouseEvent | KeyboardEvent): void {

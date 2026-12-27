@@ -578,28 +578,39 @@ export class NotesheetCard {
       attr: { type: 'button' }
     });
 
+    let initialContent = textarea.value.trim();
     const handleSave = async () => {
       if (saveBtn.disabled) return;
       const newContent = textarea.value.trim();
       const newTitle = titleInput.value.trim();
       const newCatId = catSelect.value || undefined;
 
-      const contentChanged = newContent !== this.item.content;
-      this.item.title = newTitle;
-      this.item.content = newContent;
-      this.item.categoryId = newCatId;
-      this.item.updatedAt = Date.now();
-
-      if (contentChanged && this.item.sourceFile && this.item.blockId) {
-        saveBtn.setText('Syncing...');
-        saveBtn.setAttribute('disabled', 'true');
-        const ok = await this.syncManager.syncCardToSourceNote(this.item, newContent);
-        if (ok) {
-          new Notice(`Notesheet: Updated source note "${this.item.sourceFile}"`);
+      const contentChanged = newContent !== initialContent;
+      saveBtn.disabled = true;
+      cancelBtn.disabled = true;
+      try {
+        if (contentChanged && linked) {
+          saveBtn.setText('Syncing…');
+          const ok = await this.syncManager.syncCardToSourceNote(this.item, newContent, initialContent);
+          if (!ok) return;
         }
+
+        this.item.title = newTitle;
+        if (contentChanged) this.item.content = newContent;
+        initialContent = newContent;
+        this.item.categoryId = newCatId;
+        this.item.updatedAt = Date.now();
+        await this.callbacks.onUpdate(this.item);
+      } catch (error) {
+        console.error('Could not save the Notesheet card:', error);
+        new Notice('Could not save the card. Your edits are still open.');
+        return;
+      } finally {
+        saveBtn.disabled = false;
+        cancelBtn.disabled = false;
+        saveBtn.setText(linked ? 'Save & Sync' : 'Save card');
       }
 
-      await this.callbacks.onUpdate(this.item);
       this.isEditing = false;
       this.cardEl.setAttribute('draggable', 'true');
       this.cardEl.removeClass('is-editing');

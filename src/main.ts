@@ -1,4 +1,4 @@
-import { Plugin, MarkdownView, Editor, TFile, Notice, WorkspaceLeaf, Modal, Setting } from 'obsidian';
+import { App, Plugin, MarkdownView, Editor, TFile, Notice, WorkspaceLeaf, Modal, Setting } from 'obsidian';
 import {
   PluginSettings,
   DEFAULT_PLUGIN_SETTINGS,
@@ -6,6 +6,7 @@ import {
   NotesheetData
 } from './types';
 import { NotesheetStore } from './storage/NotesheetStore';
+import { loadNotesheetSettings } from './storage/PluginSettings';
 import { BlockManager } from './sync/BlockManager';
 import { SyncManager } from './sync/SyncManager';
 import { NotesheetView, NOTESHEET_VIEW_TYPE } from './view/NotesheetView';
@@ -18,10 +19,10 @@ export default class NotesheetPlugin extends Plugin {
   public store: NotesheetStore;
   public blockManager: BlockManager;
   public syncManager: SyncManager;
+  private settingsLoaded = false;
   public fileExplorerDecorator: FileExplorerDecorator;
 
   async onload() {
-    console.log('Loading Notesheet plugin...');
     await this.loadSettings();
 
     this.store = new NotesheetStore(this.app);
@@ -148,9 +149,11 @@ export default class NotesheetPlugin extends Plugin {
     // Editor context menu items
     this.registerEvent(
       this.app.workspace.on('editor-menu', (menu, editor, view) => {
-        if (!view.file) return;
+        const file = view.file;
+        if (!file) return;
 
-        if (this.store.isNotesheetFile(view.file)) {
+        if (this.store.isNotesheetFile(file)) {
+          if (!(view instanceof MarkdownView)) return;
           menu.addItem((item) => {
             item
               .setTitle('Open in Notesheet View')
@@ -159,7 +162,7 @@ export default class NotesheetPlugin extends Plugin {
                 delete (view.leaf as any)._notesheetViewMode;
                 await view.leaf.setViewState({
                   type: NOTESHEET_VIEW_TYPE,
-                  state: { file: view.file!.path },
+                  state: { file: file.path },
                   active: true
                 });
               });
@@ -172,7 +175,7 @@ export default class NotesheetPlugin extends Plugin {
             .setTitle('Notesheet: Add to Front (Page 1)')
             .setIcon('file-text')
             .onClick(async () => {
-              await this.handleAddToNotesheet(editor, view as MarkdownView, 'front');
+              await this.handleAddToNotesheet(editor, file, 'front');
             });
         });
 
@@ -181,7 +184,7 @@ export default class NotesheetPlugin extends Plugin {
             .setTitle('Notesheet: Add to Back (Page 2)')
             .setIcon('file-text')
             .onClick(async () => {
-              await this.handleAddToNotesheet(editor, view as MarkdownView, 'back');
+              await this.handleAddToNotesheet(editor, file, 'back');
             });
         });
       })
@@ -220,24 +223,24 @@ export default class NotesheetPlugin extends Plugin {
 
     // Register Commands
     this.addCommand({
-      id: 'open-notesheet-view',
-      name: 'Open Notesheet',
+      id: 'open-sheet',
+      name: 'Open sheet',
       callback: async () => {
         await this.openOrCreateNotesheet();
       }
     });
 
     this.addCommand({
-      id: 'create-notesheet',
-      name: 'Create new exam Notesheet',
+      id: 'create-sheet',
+      name: 'Create exam sheet',
       callback: async () => {
         await this.promptCreateNewNotesheet();
       }
     });
 
     this.addCommand({
-      id: 'toggle-notesheet-view',
-      name: 'Toggle between Notesheet and Markdown view',
+      id: 'toggle-sheet-view',
+      name: 'Toggle between sheet and Markdown view',
       checkCallback: (checking: boolean) => {
         const activeLeaf =
           this.app.workspace.getActiveViewOfType(NotesheetView)?.leaf ||
@@ -272,23 +275,23 @@ export default class NotesheetPlugin extends Plugin {
 
     this.addCommand({
       id: 'add-selection-to-front',
-      name: 'Add selected block to Notesheet (Front / Page 1)',
+      name: 'Add selected block to front (page 1)',
       editorCallback: async (editor: Editor, view: MarkdownView) => {
-        await this.handleAddToNotesheet(editor, view, 'front');
+        if (view.file) await this.handleAddToNotesheet(editor, view.file, 'front');
       }
     });
 
     this.addCommand({
       id: 'add-selection-to-back',
-      name: 'Add selected block to Notesheet (Back / Page 2)',
+      name: 'Add selected block to back (page 2)',
       editorCallback: async (editor: Editor, view: MarkdownView) => {
-        await this.handleAddToNotesheet(editor, view, 'back');
+        if (view.file) await this.handleAddToNotesheet(editor, view.file, 'back');
       }
     });
 
     this.addCommand({
-      id: 'print-notesheet',
-      name: 'Print / Export to PDF (2 Pages)',
+      id: 'print-sheet',
+      name: 'Print or export both pages to PDF',
       checkCallback: (checking: boolean) => {
         const leaf = this.app.workspace.getActiveViewOfType(NotesheetView);
         if (leaf) {
@@ -305,18 +308,27 @@ export default class NotesheetPlugin extends Plugin {
     this.addSettingTab(new NotesheetSettingTab(this.app, this));
   }
 
-  async onunload() {
-    console.log('Unloading Notesheet plugin...');
+  onunload() {
     this.fileExplorerDecorator?.unload();
-    this.app.workspace.detachLeavesOfType(NOTESHEET_VIEW_TYPE);
+    this.syncManager?.unload();
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_PLUGIN_SETTINGS, await this.loadData());
+    try {
+      this.settings = await loadNotesheetSettings(
+        await this.loadData(), this.app.vault.adapter, this.app.vault.configDir,
+        settings => this.saveData(settings)
+      );
+      this.settingsLoaded = true;
+    } catch (error) {
+      console.error('Could not load Notesheet settings:', error);
+      new Notice('Notesheet could not load settings. Check the previous plugin data before changing settings.');
+      this.settings = { ...DEFAULT_PLUGIN_SETTINGS };
+    }
   }
 
   async saveSettings() {
-    await this.saveData(this.settings);
+    if (this.settingsLoaded) await this.saveData(this.settings);
   }
 
   /**
@@ -324,21 +336,31 @@ export default class NotesheetPlugin extends Plugin {
    */
   public async handleAddToNotesheet(
     editor: Editor,
-    view: MarkdownView,
+    file: TFile,
     targetPageId: 'front' | 'back'
   ): Promise<void> {
-    const file = view.file;
-    if (!file) {
-      new Notice('No active note to add from.');
-      return;
-    }
-
-    // Extract or attach block ID to note
-    const extraction = this.blockManager.extractOrAttachBlockId(editor, file);
-
-    // Find target notesheet
+    const source = editor.getValue();
+    const from = editor.getCursor('from');
+    const to = editor.getCursor('to');
     const sheetFile = await this.resolveTargetNotesheetFile();
     if (!sheetFile) return;
+
+    if (editor.getValue() !== source) {
+      new Notice('The source note changed. Select the block again.');
+      return;
+    }
+    editor.setSelection(from, to);
+    let extraction;
+    try {
+      extraction = this.blockManager.extractOrAttachBlockId(editor, file);
+    } catch (error) {
+      new Notice(error instanceof Error ? error.message : 'Could not link the source block.');
+      return;
+    }
+    if (!extraction) {
+      new Notice('Select a single Markdown block to add it to a notesheet.');
+      return;
+    }
 
     // Load data
     const data = await this.store.loadNotesheet(sheetFile);
@@ -477,7 +499,7 @@ class SelectNotesheetModal extends Modal {
 
     for (const f of this.files) {
       const itemEl = contentEl.createDiv({ cls: 'notesheet-picker-card' });
-      itemEl.style.cursor = 'pointer';
+      itemEl.addClass('notesheet-picker-target');
       itemEl.createEl('strong', { text: f.basename.replace('.notesheet', '') });
       itemEl.createEl('div', { text: f.path, cls: 'notesheet-badge' });
 

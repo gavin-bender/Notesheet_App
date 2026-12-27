@@ -148,7 +148,6 @@ export class PrintPreviewModal extends Modal {
   private updateZoom(labelEl?: HTMLElement) {
     if (this.previewWrapperEl) {
       this.previewWrapperEl.style.transform = `scale(${this.currentZoom})`;
-      this.previewWrapperEl.style.transformOrigin = 'top center';
     }
     const label = labelEl || this.contentEl.querySelector<HTMLElement>('.preview-zoom-label');
     if (label) {

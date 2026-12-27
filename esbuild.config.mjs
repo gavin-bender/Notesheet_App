@@ -12,10 +12,10 @@ if you want to view the source, please visit the github repository of this plugi
 
 const prod = process.argv[2] === "production";
 
-const vaultPluginDir = "/Users/gavinbender/Code/FA26-notes/.obsidian/plugins/obsidian-notesheet";
+const vaultPluginDir = !prod && process.env.NOTESHEET_DEV_PLUGIN_DIR;
 
 function syncToVault() {
-  if (fs.existsSync(vaultPluginDir)) {
+  if (vaultPluginDir && fs.existsSync(vaultPluginDir)) {
     if (fs.existsSync("main.js")) {
       fs.copyFileSync("main.js", path.join(vaultPluginDir, "main.js"));
     }
@@ -79,11 +79,7 @@ if (fs.existsSync("src/styles.css")) {
 
 if (prod) {
   await context.rebuild();
-  if (fs.existsSync("src/styles.css")) {
-    fs.copyFileSync("src/styles.css", "styles.css");
-  }
-  syncToVault();
-  process.exit(0);
+  await context.dispose();
 } else {
   await context.watch();
 }

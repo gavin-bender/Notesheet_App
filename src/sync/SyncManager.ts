@@ -1,5 +1,6 @@
-import { App, TFile, Notice, debounce, Debouncer } from 'obsidian';
+import { App, TFile, Notice } from 'obsidian';
 import { BlockManager } from './BlockManager';
+import { NoteBlock, uniqueNoteBlock } from './NoteBlocks';
 import { NotesheetData, NotesheetItem } from '../types';
 import { NotesheetStore } from '../storage/NotesheetStore';
 
@@ -15,16 +16,20 @@ export class SyncManager {
   private blockManager: BlockManager;
   private store: NotesheetStore;
   private subscribers: Set<NotesheetSyncSubscriber> = new Set();
-  private ignoreMap: Map<string, number> = new Map();
-  private debouncedSync: Debouncer<[TFile], Promise<void>>;
+  private pendingSyncs = new Map<TFile, number>();
+  private unloaded = false;
 
   constructor(app: App, blockManager: BlockManager, store: NotesheetStore) {
     this.app = app;
     this.blockManager = blockManager;
     this.store = store;
+  }
 
-    // Debounce note file change events by 350ms
-    this.debouncedSync = debounce(this.handleFileModify.bind(this), 350, true);
+  public unload(): void {
+    this.unloaded = true;
+    this.pendingSyncs.forEach(timer => window.clearTimeout(timer));
+    this.pendingSyncs.clear();
+    this.subscribers.clear();
   }
 
   public registerSubscriber(subscriber: NotesheetSyncSubscriber): void {
@@ -39,22 +44,21 @@ export class SyncManager {
    * Called whenever any file in vault is modified.
    */
   public onFileModified(file: TFile): void {
-    // If this file is ignored due to internal modification within 2 seconds, ignore it
-    const lastIgnored = this.ignoreMap.get(file.path);
-    if (lastIgnored && Date.now() - lastIgnored < 2000) {
-      return;
-    }
+    if (this.unloaded || this.store.isNotesheetFile(file) || file.extension !== 'md') return;
 
-    this.debouncedSync(file);
+    window.clearTimeout(this.pendingSyncs.get(file));
+    const timer = window.setTimeout(() => {
+      void this.handleFileModify(file, timer).catch(error => {
+        console.error('Could not refresh linked Notesheet cards:', error);
+      }).finally(() => {
+        if (this.pendingSyncs.get(file) === timer) this.pendingSyncs.delete(file);
+      });
+    }, 350);
+    this.pendingSyncs.set(file, timer);
   }
 
-  private async handleFileModify(file: TFile): Promise<void> {
-    // If it's a notesheet file itself, we don't sync notes to it
-    if (this.store.isNotesheetFile(file)) {
-      return;
-    }
-
-    let fileContent: string | null = null;
+  private async handleFileModify(file: TFile, timer: number): Promise<void> {
+    let blocks: NoteBlock[] | undefined;
 
     // Check all active subscribers (open Notesheet views)
     for (const subscriber of this.subscribers) {
@@ -67,12 +71,14 @@ export class SyncManager {
         for (const item of page.items) {
           if (item.sourceFile === file.path && item.blockId) {
             // Lazy load content once per file
-            if (fileContent === null) {
-              fileContent = await this.app.vault.read(file);
+            if (!blocks) {
+              blocks = this.blockManager.readBlocks(await this.app.vault.read(file));
             }
+            if (this.pendingSyncs.get(file) !== timer) return;
+            if (subscriber.getNotesheetData() !== data) break;
 
-            const currentBlockText = this.blockManager.findBlockContent(fileContent, item.blockId);
-            if (currentBlockText !== null && currentBlockText !== item.content) {
+            const currentBlockText = uniqueNoteBlock(blocks, item.blockId)?.content;
+            if (currentBlockText !== undefined && currentBlockText !== item.content) {
               item.content = currentBlockText;
               item.updatedAt = Date.now();
               sheetModified = true;
@@ -82,7 +88,7 @@ export class SyncManager {
         }
       }
 
-      if (sheetModified) {
+      if (sheetModified && subscriber.getNotesheetData() === data) {
         await subscriber.saveData();
       }
     }
@@ -91,7 +97,7 @@ export class SyncManager {
   /**
    * Syncs card content edited directly inside the Notesheet back to the source note.
    */
-  public async syncCardToSourceNote(item: NotesheetItem, newContent: string): Promise<boolean> {
+  public async syncCardToSourceNote(item: NotesheetItem, newContent: string, expectedContent = item.content): Promise<boolean> {
     if (!item.sourceFile || !item.blockId) {
       // Standalone card, nothing to sync to note
       return true;
@@ -104,23 +110,16 @@ export class SyncManager {
     }
 
     try {
-      // Ignore modify events triggered by this write
-      this.ignoreMap.set(file.path, Date.now());
-
-      const content = await this.app.vault.read(file);
-      const updatedContent = this.blockManager.updateBlockInContent(content, item.blockId, newContent);
-
-      if (updatedContent !== content) {
-        await this.app.vault.modify(file, updatedContent);
-        return true;
-      }
-    } catch (err) {
-      console.error('Notesheet sync error:', err);
-      new Notice(`Notesheet: Failed to sync changes to "${file.basename}".`);
+      const { blockId } = item;
+      await this.blockManager.modifySource(file, content =>
+        this.blockManager.updateBlockInContent(content, blockId, newContent, expectedContent)
+      );
+      return true;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Could not update the source block.';
+      new Notice(`Could not sync "${file.basename}". ${detail}`);
       return false;
     }
-
-    return true;
   }
 
   /**
@@ -128,6 +127,7 @@ export class SyncManager {
    */
   public async refreshNotesheetFromSources(data: NotesheetData): Promise<boolean> {
     let changed = false;
+    const sources = new Map<TFile, NoteBlock[]>();
 
     for (const page of data.pages) {
       for (const item of page.items) {
@@ -136,9 +136,13 @@ export class SyncManager {
         const file = this.app.vault.getAbstractFileByPath(item.sourceFile);
         if (file instanceof TFile) {
           try {
-            const content = await this.app.vault.read(file);
-            const blockText = this.blockManager.findBlockContent(content, item.blockId);
-            if (blockText !== null && blockText !== item.content) {
+            let blocks = sources.get(file);
+            if (!blocks) {
+              blocks = this.blockManager.readBlocks(await this.app.vault.read(file));
+              sources.set(file, blocks);
+            }
+            const blockText = uniqueNoteBlock(blocks, item.blockId)?.content;
+            if (blockText !== undefined && blockText !== item.content) {
               item.content = blockText;
               item.updatedAt = Date.now();
               changed = true;
