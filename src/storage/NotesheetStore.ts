@@ -1,6 +1,16 @@
 import { App, TFile, normalizePath, Notice } from 'obsidian';
 import { NotesheetData, createDefaultNotesheetData, DEFAULT_CATEGORIES } from '../types';
 
+function ensureFrontAndBack(data: NotesheetData): NotesheetData {
+  if (!data.pages.some(page => page.id === 'front')) {
+    data.pages.unshift({ id: 'front', name: 'Front (Page 1)', items: [] });
+  }
+  if (!data.pages.some(page => page.id === 'back')) {
+    data.pages.push({ id: 'back', name: 'Back (Page 2)', items: [] });
+  }
+  return data;
+}
+
 export class NotesheetStore {
   private app: App;
 
@@ -80,16 +90,7 @@ ${jsonStr}
             }
           }
 
-          // Normalize and ensure 2 pages minimum (Front and Back)
-          if (!parsed.pages.some(p => p.id === 'front')) {
-            parsed.pages.unshift({ id: 'front', name: 'Front (Page 1)', items: [] });
-          }
-          if (!parsed.pages.some(p => p.id === 'back')) {
-            if (parsed.pages.length === 1) {
-              parsed.pages.push({ id: 'back', name: 'Back (Page 2)', items: [] });
-            }
-          }
-          return parsed;
+          return ensureFrontAndBack(parsed);
         }
       } catch (err) {
         console.error('Error parsing notesheet JSON:', err);
@@ -117,7 +118,7 @@ ${jsonStr}
             parsed.settings.showCardBackground = false;
           }
         }
-        return parsed;
+        return ensureFrontAndBack(parsed);
       }
     } catch {
       // not raw JSON

@@ -1,16 +1,27 @@
 import { App, ItemView, WorkspaceLeaf, TFile, Notice, setIcon, Modal, Setting, ViewStateResult } from 'obsidian';
-import { NotesheetData, NotesheetItem, createDefaultNotesheetData } from '../types';
+import { NotesheetData, NotesheetItem, NotesheetPage, createDefaultNotesheetData } from '../types';
 import { NotesheetStore } from '../storage/NotesheetStore';
 import { SyncManager, NotesheetSyncSubscriber } from '../sync/SyncManager';
 import { BlockManager } from '../sync/BlockManager';
-import { NotesheetToolbar } from './Toolbar';
+import { NotesheetToolbar, PageView, SheetSide } from './Toolbar';
 import { NotesheetCard } from './NotesheetCard';
 import { BlockPickerModal } from './BlockPickerModal';
 import { CategoryManagerModal } from './CategoryManagerModal';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { fitColumns } from './PageFit';
+import { makeTracePrintPage } from './TracePrint';
 
 export const NOTESHEET_VIEW_TYPE = 'notesheet-view';
+export type PrintMode = 'standard' | 'trace';
+
+const PRINT_MARGINS_INCHES = { tight: 0.2, compact: 0.3, normal: 0.5 };
+const CARD_DRAG_TYPE = 'application/x-obsidian-notesheet-card';
+
+function getItemColumn(item: NotesheetItem, index: number, columns: number): number {
+  return Number.isInteger(item.column) && item.column >= 0 && item.column < columns
+    ? item.column
+    : index % columns;
+}
 
 export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   private store: NotesheetStore;
@@ -19,10 +30,16 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   private data: NotesheetData;
   private currentFile: TFile | null = null;
   public file: TFile | null = null;
-  private activeTab: 'front' | 'back' | 'both' = 'front';
+  private pageView: PageView = 'both';
+  private draggedCard: { page: NotesheetPage; id: string } | null = null;
+  private dropIndicator: HTMLElement | null = null;
   private cardComponents: Map<string, NotesheetCard> = new Map();
   private initialEditCardId: string | null = null;
   private pageObservers: ResizeObserver[] = [];
+
+  private get paperMarginInches(): number {
+    return PRINT_MARGINS_INCHES[this.data.settings.margins] ?? PRINT_MARGINS_INCHES.compact;
+  }
 
   private isAnyCardEditing(): boolean {
     for (const card of this.cardComponents.values()) {
@@ -93,6 +110,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   async onunload() {
     window.removeEventListener('beforeprint', this.handleBeforePrint);
     window.removeEventListener('afterprint', this.handleAfterPrint);
+    this.clearCardDrag();
     this.pageObservers.forEach(obs => obs.disconnect());
     this.pageObservers = [];
     this.cleanPrintContainer();
@@ -109,6 +127,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   }
 
   public async setFile(file: TFile): Promise<void> {
+    if (this.currentFile?.path !== file.path) this.pageView = 'both';
     this.currentFile = file;
     this.file = file;
     this.data = await this.store.loadNotesheet(file);
@@ -171,11 +190,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     container.style.setProperty('--notesheet-columns', `${this.data.settings.columns}`);
 
     // Toolbar
-    const toolbar = new NotesheetToolbar(this.app, this.data, this.activeTab, {
-      onTabChange: (tab) => {
-        this.activeTab = tab;
-        this.updatePageTabVisibility(pagesWrapper);
-      },
+    const toolbar = new NotesheetToolbar(this.data, this.pageView, {
       onSettingChange: async () => {
         container.removeClass('density-compact', 'density-normal');
         container.addClass(`density-${this.data.settings.density || 'compact'}`);
@@ -184,20 +199,15 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
         await this.saveData();
         this.renderPages(pagesWrapper);
       },
-      onAddCard: () => {
-        this.promptAddCard();
-      },
-      onOpenPicker: () => {
-        const targetPage = this.activeTab === 'back' ? 'back' : 'front';
-        new BlockPickerModal(this.app, this.blockManager, targetPage, async (newItem, pId) => {
-          await this.addItem(newItem, pId);
-        }).open();
-      },
+      onAddCard: (side) => this.promptAddCard(side),
+      onOpenPicker: (side) => this.openBlockPicker(side),
       onPrintPreview: () => {
         new PrintPreviewModal(this.app, this.data, this).open();
       },
-      onPrint: () => {
-        this.printNotesheet();
+      onPageViewChange: (view) => {
+        this.pageView = view;
+        this.updatePageVisibility(pagesWrapper);
+        pagesWrapper.scrollTop = 0;
       },
       onSyncAll: async () => {
         const changed = await this.syncManager.refreshNotesheetFromSources(this.data);
@@ -211,6 +221,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       },
       onTitleChange: async (newTitle) => {
         this.data.title = newTitle;
+        pagesWrapper.querySelectorAll('.footer-title').forEach(el => el.setText(newTitle));
         await this.saveData();
         (this.leaf as any).updateHeader?.();
       },
@@ -230,6 +241,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   }
 
   private renderPages(container: HTMLElement): void {
+    this.clearCardDrag();
     this.pageObservers.forEach(obs => obs.disconnect());
     this.pageObservers = [];
     container.empty();
@@ -239,37 +251,93 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       this.renderSinglePage(container, page);
     }
 
-    this.updatePageTabVisibility(container);
+    this.updatePageVisibility(container);
   }
 
-  private updatePageTabVisibility(container?: HTMLElement): void {
-    const root = container || this.contentEl;
-    const pageFront = root.querySelector<HTMLElement>('#notesheet-page-front');
-    const pageBack = root.querySelector<HTMLElement>('#notesheet-page-back');
-
-    if (pageFront) {
-      if (this.activeTab === 'back') {
-        pageFront.classList.add('tab-hidden');
-      } else {
-        pageFront.classList.remove('tab-hidden');
-      }
+  private updatePageVisibility(container: HTMLElement): void {
+    for (const page of Array.from(container.querySelectorAll<HTMLElement>(':scope > .notesheet-page-sheet'))) {
+      page.hidden = this.pageView !== 'both' && page.dataset.pageId !== this.pageView;
+      if (!page.hidden) this.updatePageFit(page);
     }
-
-    if (pageBack) {
-      if (this.activeTab === 'front') {
-        pageBack.classList.add('tab-hidden');
-      } else {
-        pageBack.classList.remove('tab-hidden');
-      }
-    }
-    root.querySelectorAll<HTMLElement>('.notesheet-page-sheet:not(.tab-hidden)')
-      .forEach(page => this.updatePageFit(page));
   }
 
-  private renderSinglePage(container: HTMLElement, page: { id: string; name: string; items: NotesheetItem[] }): void {
+  private clearCardDrag(): void {
+    this.draggedCard = null;
+    this.dropIndicator?.remove();
+    this.dropIndicator = null;
+  }
+
+  private getCardDropPlacement(columns: HTMLElement[], x: number, y: number, draggedId: string) {
+    const bounds = columns.map(col => col.getBoundingClientRect());
+    const distance = (rect: DOMRect) => Math.max(rect.left - x, x - rect.right, 0);
+    const column = bounds.reduce((closest, rect, index) =>
+      distance(rect) < distance(bounds[closest]) ? index : closest, 0);
+    const columnBounds = bounds[column];
+    let previousBottom: number | undefined;
+    for (const card of Array.from(columns[column].querySelectorAll<HTMLElement>(':scope > .notesheet-card'))) {
+      if (card.dataset.itemId === draggedId) continue;
+      // Client rectangles include the grid's Fit Page zoom.
+      const rect = card.getBoundingClientRect();
+      if (y < (rect.top + rect.bottom) / 2) {
+        return {
+          column,
+          columnBounds,
+          beforeId: card.dataset.itemId,
+          markerY: previousBottom === undefined ? rect.top : (previousBottom + rect.top) / 2
+        };
+      }
+      previousBottom = rect.bottom;
+    }
+    return { column, columnBounds, beforeId: undefined, markerY: previousBottom ?? columnBounds.top };
+  }
+
+  private moveCard(
+    source: NotesheetPage,
+    id: string,
+    target: NotesheetPage,
+    column: number,
+    beforeId?: string
+  ): boolean {
+    const fromIndex = source.items.findIndex(item => item.id === id);
+    if (fromIndex === -1) return false;
+    const columns = Math.max(1, this.data.settings.columns);
+    const item = source.items[fromIndex];
+    if (source === target && getItemColumn(item, fromIndex, columns) === column) {
+      const nextItem = source.items.find((candidate, index) =>
+        index > fromIndex && getItemColumn(candidate, index, columns) === column);
+      if (nextItem?.id === beforeId) return false;
+    }
+
+    // Legacy cards can resolve their column from array position. Keep their
+    // visible columns stable when a drop shifts those positions.
+    const affectedPages = new Set([source, target]);
+    const previousColumns = new Map<NotesheetItem, number>();
+    for (const page of affectedPages) {
+      page.items.forEach((candidate, index) => {
+        if (candidate !== item) previousColumns.set(candidate, getItemColumn(candidate, index, columns));
+      });
+    }
+
+    item.column = column;
+    source.items.splice(fromIndex, 1);
+    const beforeIndex = target.items.findIndex(candidate => candidate.id === beforeId);
+    target.items.splice(beforeIndex === -1 ? target.items.length : beforeIndex, 0, item);
+
+    for (const page of affectedPages) {
+      page.items.forEach((candidate, index) => {
+        const previousColumn = previousColumns.get(candidate);
+        if (previousColumn !== undefined && previousColumn !== getItemColumn(candidate, index, columns)) {
+          candidate.column = previousColumn;
+        }
+      });
+    }
+    return true;
+  }
+
+  private renderSinglePage(container: HTMLElement, page: NotesheetPage): void {
     const pageSheet = container.createDiv({
       cls: `notesheet-page-sheet paper-${this.data.settings.pageSize} margin-${this.data.settings.margins}`,
-      attr: { id: `notesheet-page-${page.id}` }
+      attr: { id: `notesheet-page-${page.id}`, 'data-page-id': page.id }
     });
 
     // Page Header (Front / Back label and card count)
@@ -294,19 +362,14 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       setIcon(icon, 'sparkles');
       emptyNotice.createEl('h3', { text: `No cards on ${page.name} yet` });
       emptyNotice.createEl('p', {
-        text: 'Right-click any note selection and choose "Add to Notesheet", or click "+ Add Card" above.'
+        text: 'Drag a card here or import a block from a note.'
       });
 
       const quickImportBtn = emptyNotice.createEl('button', {
         text: 'Import from Note',
         cls: 'mod-cta'
       });
-      quickImportBtn.addEventListener('click', () => {
-        new BlockPickerModal(this.app, this.blockManager, page.id, async (newItem, pId) => {
-          await this.addItem(newItem, pId);
-        }).open();
-      });
-      return;
+      quickImportBtn.addEventListener('click', () => this.openBlockPicker(page.id));
     }
 
     // Distribute cards into columns (balanced)
@@ -315,35 +378,46 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
 
     for (let c = 0; c < numCols; c++) {
       const colEl = columnsGrid.createDiv({ cls: 'notesheet-column' });
-      colEl.dataset.colIndex = c.toString();
-
-      // Drag and drop into column
-      colEl.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        colEl.addClass('drag-target-active');
-      });
-
-      colEl.addEventListener('dragleave', () => {
-        colEl.removeClass('drag-target-active');
-      });
-
-      colEl.addEventListener('drop', async (e) => {
-        e.preventDefault();
-        colEl.removeClass('drag-target-active');
-        const draggedItemId = e.dataTransfer?.getData('text/plain');
-        if (draggedItemId) {
-          const itemIdx = page.items.findIndex(it => it.id === draggedItemId);
-          if (itemIdx !== -1) {
-            const item = page.items[itemIdx];
-            item.column = c;
-            await this.saveData();
-            this.render();
-          }
-        }
-      });
-
+      colEl.style.gridColumnStart = String(c + 1);
       colContainers.push(colEl);
     }
+
+    pageSheet.addEventListener('dragover', (e) => {
+      if (!this.draggedCard || !e.dataTransfer?.types.includes(CARD_DRAG_TYPE)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+
+      const { columnBounds, markerY } = this.getCardDropPlacement(
+        colContainers, e.clientX, e.clientY, this.draggedCard.id
+      );
+      if (!this.dropIndicator) {
+        this.dropIndicator = pageSheet.createDiv({ cls: 'notesheet-drop-indicator' });
+      } else if (this.dropIndicator.parentElement !== pageSheet) {
+        pageSheet.appendChild(this.dropIndicator);
+      }
+      const pageBounds = pageSheet.getBoundingClientRect();
+      this.dropIndicator.style.left = `${(columnBounds.left - pageBounds.left) / pageBounds.width * 100}%`;
+      this.dropIndicator.style.width = `${columnBounds.width / pageBounds.width * 100}%`;
+      this.dropIndicator.style.top = `${(markerY - pageBounds.top) / pageBounds.height * 100}%`;
+    });
+
+    pageSheet.addEventListener('dragleave', (e) => {
+      if (this.dropIndicator?.parentElement === pageSheet && !pageSheet.contains(e.relatedTarget as Node | null)) {
+        this.dropIndicator.remove();
+      }
+    });
+
+    pageSheet.addEventListener('drop', async (e) => {
+      const dragged = this.draggedCard;
+      if (!dragged || e.dataTransfer?.getData(CARD_DRAG_TYPE) !== dragged.id) return;
+      e.preventDefault();
+      const { column, beforeId } = this.getCardDropPlacement(colContainers, e.clientX, e.clientY, dragged.id);
+      this.clearCardDrag();
+      if (this.moveCard(dragged.page, dragged.id, page, column, beforeId)) {
+        this.renderPages(container);
+        await this.saveData();
+      }
+    });
 
     // Helper to clean title for adjacency comparison
     const cleanTitle = (t?: string) => {
@@ -364,11 +438,11 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     // Group items into their respective columns
     const itemsByCol: NotesheetItem[][] = Array.from({ length: numCols }, () => []);
     page.items.forEach((item, index) => {
-      const colIndex = (item.column !== undefined && item.column < numCols)
-        ? item.column
-        : (index % numCols);
-      itemsByCol[colIndex].push(item);
+      itemsByCol[getItemColumn(item, index, numCols)].push(item);
     });
+
+    const otherSide = page.id === 'front' ? 'back' : 'front';
+    const otherPage = this.data.pages.find(candidate => candidate.id === otherSide);
 
     // Render cards column by column with LR to TD adjacency deduplication (Highest left title wins)
     for (let c = 0; c < numCols; c++) {
@@ -409,7 +483,6 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
           item,
           this.data.settings,
           this.data.categories,
-          page.id,
           {
             onUpdate: async (updatedItem) => {
               const idx = page.items.findIndex(it => it.id === updatedItem.id);
@@ -424,28 +497,19 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
               await this.render();
               new Notice(`Removed "${deletedItem.title || 'Card'}" from notesheet.`);
             },
-            onMovePage: async (movedItem, targetPageId) => {
-              page.items = page.items.filter(it => it.id !== movedItem.id);
-              let targetPage = this.data.pages.find(p => p.id === targetPageId);
-              if (!targetPage) {
-                targetPage = { id: targetPageId, name: targetPageId === 'front' ? 'Front (Page 1)' : 'Back (Page 2)', items: [] };
-                this.data.pages.push(targetPage);
-              }
-              targetPage.items.push(movedItem);
-              await this.saveData();
-              await this.render();
-              new Notice(`Moved to ${targetPage.name}`);
-            },
             onMoveOrder: async (movedItem, direction) => {
-              const idx = page.items.findIndex(it => it.id === movedItem.id);
-              if (idx === -1) return;
-              const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-              if (targetIdx >= 0 && targetIdx < page.items.length) {
-                const temp = page.items[targetIdx];
-                page.items[targetIdx] = page.items[idx];
-                page.items[idx] = temp;
+              if (direction === 'up' ? r === 0 : r === colItems.length - 1) return;
+              const before = direction === 'up' ? colItems[r - 1] : colItems[r + 2];
+              if (this.moveCard(page, movedItem.id, page, c, before?.id)) {
+                this.renderPages(container);
                 await this.saveData();
-                await this.render();
+              }
+            },
+            onMovePage: async (movedItem) => {
+              if (otherPage && this.moveCard(page, movedItem.id, otherPage, c)) {
+                this.renderPages(container);
+                await this.saveData();
+                new Notice(`Moved to ${otherPage.name}.`);
               }
             },
             onCategoryChange: async (catItem, categoryId) => {
@@ -463,6 +527,10 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
           {
             hideCategoryBanner,
             hideCardTitle,
+            otherPageName: otherPage && (otherSide === 'front' ? 'Front' : 'Back'),
+            canMoveUp: r > 0,
+            canMoveDown: r < colItems.length - 1,
+            notesheetFile: this.currentFile,
             startInEditMode: this.initialEditCardId === item.id
           }
         );
@@ -475,12 +543,16 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
 
         // Dragstart event for card: Disabled if editing
         cardEl.addEventListener('dragstart', (e) => {
+          if (e.target !== cardEl || !e.dataTransfer) return;
           if (cardComp.getIsEditing() || this.isAnyCardEditing()) {
             e.preventDefault();
-            return false;
+            return;
           }
-          e.dataTransfer?.setData('text/plain', item.id);
+          this.draggedCard = { page, id: item.id };
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData(CARD_DRAG_TYPE, item.id);
         });
+        cardEl.addEventListener('dragend', () => this.clearCardDrag());
 
         this.cardComponents.set(item.id, cardComp);
       }
@@ -520,19 +592,18 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
 
   public updatePageFit(pageSheet: HTMLElement): void {
     const grid = pageSheet.querySelector<HTMLElement>('.notesheet-columns-grid');
-    // Hidden tabs have no layout to measure. Fit them when they become visible.
     if (!grid || grid.clientWidth === 0) return;
     const headerEl = pageSheet.querySelector<HTMLElement>('.notesheet-page-header');
     const footerEl = pageSheet.querySelector<HTMLElement>('.notesheet-page-footer');
     const statsEl = pageSheet.querySelector<HTMLElement>('.page-stats');
 
-    const isA4 = this.data.settings.pageSize === 'a4';
-    const paperHeight = isA4 ? 1123 : 1056;
-    const marginPx = this.data.settings.margins === 'tight' ? 19.2 : this.data.settings.margins === 'normal' ? 48 : 28.8;
+    const paperHeight = this.data.settings.pageSize === 'a4' ? 297 * 96 / 25.4 : 11 * 96;
+    const marginPx = this.paperMarginInches * 96;
     const headerH = headerEl ? headerEl.offsetHeight : 0;
     const footerH = footerEl ? footerEl.offsetHeight : 0;
     const headerGap = headerEl ? parseFloat(getComputedStyle(headerEl).marginBottom) || 0 : 0;
-    const availableHeight = paperHeight - (marginPx * 2) - headerH - footerH - headerGap - 6;
+    const footerGap = footerEl ? parseFloat(getComputedStyle(footerEl).marginTop) || 0 : 0;
+    const availableHeight = paperHeight - (marginPx * 2) - headerH - footerH - headerGap - footerGap - 6;
 
     const cols = Array.from(grid.querySelectorAll<HTMLElement>('.notesheet-column'));
     if (cols.length === 0) return;
@@ -564,9 +635,17 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     }
   }
 
-  private async promptAddCard(): Promise<void> {
-    const targetPageId = this.activeTab === 'back' ? 'back' : 'front';
-    const targetPage = this.data.pages.find(p => p.id === targetPageId) || this.data.pages[0];
+  private openBlockPicker(side: string): void {
+    new BlockPickerModal(this.app, this.blockManager, side, async (item, target) => {
+      if (this.pageView !== 'both' && (target === 'front' || target === 'back')) this.pageView = target;
+      await this.addItem(item, target);
+      this.contentEl.querySelector(`[data-item-id="${CSS.escape(item.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+    }).open();
+  }
+
+  private async promptAddCard(side: SheetSide): Promise<void> {
+    const targetPage = this.data.pages.find(p => p.id === side);
+    if (!targetPage) return;
 
     const newItem: NotesheetItem = {
       id: 'item-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
@@ -586,7 +665,8 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   }
 
   private handleBeforePrint = () => {
-    if (this.containerEl && document.body.contains(this.containerEl) && this.containerEl.offsetWidth > 0) {
+    if (!document.body.querySelector(':scope > .notesheet-print-container')
+        && this.app.workspace.getActiveViewOfType(NotesheetView) === this) {
       this.setupPrintContainer();
     }
   };
@@ -599,14 +679,14 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     const pages: HTMLElement[] = [];
     const pageEls = this.contentEl.querySelectorAll<HTMLElement>('.notesheet-page-sheet');
     pageEls.forEach((pageEl) => {
-      const origGrid = pageEl.querySelector<HTMLElement>('.notesheet-columns-grid');
       const clone = pageEl.cloneNode(true) as HTMLElement;
-      clone.classList.remove('tab-hidden');
+      clone.hidden = false;
       clone.classList.remove('is-overflowing');
+      clone.style.setProperty('--notesheet-paper-margin', `${this.paperMarginInches}in`);
 
       // Strip non-print controls (copy buttons, edit forms, drag handles, buttons)
       clone.querySelectorAll(
-        'pre button, .copy-code-button, button.copy-code-button, div.copy-code-button, .code-block-action, .copy-code-button-text, .code-block-flair, [aria-label*="copy" i], [title*="copy" i], [class*="copy" i], .notesheet-card-actions, .notesheet-card-drag-handle, .notesheet-card-source-badge, .notesheet-card-category-pill, .notesheet-card-edit-wrapper, .drag-target-active'
+        'pre button, .copy-code-button, button.copy-code-button, div.copy-code-button, .code-block-action, .copy-code-button-text, .code-block-flair, [aria-label*="copy" i], [title*="copy" i], [class*="copy" i], .notesheet-card-actions, .notesheet-card-drag-handle, .notesheet-card-edit-wrapper, .notesheet-drop-indicator'
       ).forEach((el) => {
         if (el.tagName === 'BUTTON' || el.classList.contains('copy-code-button') || el.classList.contains('code-block-action') || el.getAttribute('aria-label')?.toLowerCase().includes('copy') || !el.classList.contains('notesheet-card-body')) {
           el.remove();
@@ -620,55 +700,50 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
         }
       });
 
-      const cloneGrid = clone.querySelector<HTMLElement>('.notesheet-columns-grid');
-      if (origGrid && cloneGrid && origGrid.style.zoom) {
-        cloneGrid.style.zoom = origGrid.style.zoom;
-      }
-
       pages.push(clone);
     });
     return pages;
   }
 
-  public setupPrintContainer(): HTMLElement {
+  public preparePrintPage(page: HTMLElement, mode: PrintMode): void {
+    this.updatePageFit(page);
+    if (mode === 'trace') makeTracePrintPage(page);
+  }
+
+  public setupPrintContainer(mode: PrintMode = 'standard'): HTMLElement {
     this.cleanPrintContainer();
     const printContainer = document.body.createDiv({
-      cls: `print notesheet-print-container density-${this.data.settings.density || 'compact'}`
+      cls: `print notesheet-print-container notesheet-print-layout density-${this.data.settings.density || 'compact'}`
     });
     printContainer.style.setProperty('--notesheet-font-size', `${this.data.settings.fontSize}pt`);
     printContainer.style.setProperty('--notesheet-columns', `${this.data.settings.columns}`);
 
     // Inject dynamic @page style for margins and page size
-    const marginInches = this.data.settings.margins === 'tight' ? '0.2in' : this.data.settings.margins === 'normal' ? '0.5in' : '0.3in';
     const dynamicStyle = document.createElement('style');
     dynamicStyle.id = 'notesheet-print-dynamic-style';
-    dynamicStyle.textContent = `@page { size: ${this.data.settings.pageSize} portrait; margin: ${marginInches}; }`;
+    dynamicStyle.textContent = `@page { size: ${this.data.settings.pageSize} portrait; margin: ${this.paperMarginInches}in; }`;
     document.head.appendChild(dynamicStyle);
 
     const pages = this.createPrintPageElements();
-    // Measure with print typography and paper width, rather than the hidden .print
-    // container or an inherited editor zoom. Preview styles mirror print styles.
-    printContainer.addClass('notesheet-preview-container');
-    printContainer.style.cssText += '; display: block !important; position: fixed; left: -100000px; visibility: hidden;';
+    // Print cards use the same content width and typography during measurement.
+    printContainer.classList.add('notesheet-print-measuring');
     pages.forEach((pageEl) => {
       printContainer.appendChild(pageEl);
-      // Run fit calculation directly on the print clone to ensure exact 1-page fit
-      this.updatePageFit(pageEl);
+      this.preparePrintPage(pageEl, mode);
     });
-    printContainer.removeClass('notesheet-preview-container');
-    ['display', 'position', 'left', 'visibility'].forEach(prop => printContainer.style.removeProperty(prop));
+    printContainer.classList.remove('notesheet-print-measuring');
 
     return printContainer;
   }
 
   public cleanPrintContainer(): void {
-    document.querySelectorAll('.notesheet-print-container').forEach((el) => el.remove());
+    document.body.querySelector(':scope > .notesheet-print-container')?.remove();
     document.getElementById('notesheet-print-dynamic-style')?.remove();
   }
 
-  public printNotesheet(): void {
-    new Notice('Notesheet: Preparing 2-page print & PDF export...');
-    this.setupPrintContainer();
+  public printNotesheet(mode: PrintMode = 'standard'): void {
+    new Notice(mode === 'trace' ? 'Notesheet: Preparing Trace Print…' : 'Notesheet: Preparing 2-page print & PDF export…');
+    this.setupPrintContainer(mode);
 
     setTimeout(() => {
       let cleaned = false;

@@ -1,298 +1,236 @@
-import { App, setIcon } from 'obsidian';
+import { setIcon } from 'obsidian';
 import { NotesheetData } from '../types';
 
+export type SheetSide = 'front' | 'back';
+export type PageView = 'both' | SheetSide;
+
 export interface ToolbarCallbacks {
-  onTabChange: (activeTab: 'front' | 'back' | 'both') => void;
   onSettingChange: () => Promise<void>;
-  onAddCard: () => void;
-  onOpenPicker: () => void;
+  onAddCard: (side: SheetSide) => void;
+  onOpenPicker: (side: SheetSide) => void;
   onPrintPreview: () => void;
-  onPrint: () => void;
   onSyncAll: () => Promise<void>;
   onTitleChange: (newTitle: string) => Promise<void>;
   onOpenCategoryManager: () => void;
+  onPageViewChange: (view: PageView) => void;
 }
 
-export class NotesheetToolbar {
-  private app: App;
-  private data: NotesheetData;
-  private activeTab: 'front' | 'back' | 'both';
-  private callbacks: ToolbarCallbacks;
-  private containerEl: HTMLElement;
+let nextToolbarId = 0;
 
+export class NotesheetToolbar {
   constructor(
-    app: App,
-    data: NotesheetData,
-    activeTab: 'front' | 'back' | 'both',
-    callbacks: ToolbarCallbacks
-  ) {
-    this.app = app;
-    this.data = data;
-    this.activeTab = activeTab;
-    this.callbacks = callbacks;
-  }
+    private readonly data: NotesheetData,
+    private pageView: PageView,
+    private readonly callbacks: ToolbarCallbacks
+  ) {}
 
   public render(container: HTMLElement): HTMLElement {
-    this.containerEl = container.createDiv({ cls: 'notesheet-toolbar' });
-
-    // Row 1: Title + Page Tabs + Primary Actions
-    const row1 = this.containerEl.createDiv({ cls: 'notesheet-toolbar-row primary-row' });
-
-    // Title input
-    const titleContainer = row1.createDiv({ cls: 'notesheet-title-container' });
-    const titleInput = titleContainer.createEl('input', {
-      type: 'text',
+    const toolbar = container.createDiv({ cls: 'notesheet-toolbar' });
+    const title = toolbar.createEl('input', {
       cls: 'notesheet-title-input',
-      value: this.data.title || 'Exam Notesheet'
+      type: 'text',
+      value: this.data.title || 'Exam Notesheet',
+      attr: { 'aria-label': 'Notesheet title' }
     });
-    titleInput.addEventListener('change', async () => {
-      this.data.title = titleInput.value.trim() || 'Exam Notesheet';
-      await this.callbacks.onTitleChange(this.data.title);
+    title.addEventListener('change', async () => {
+      title.value = title.value.trim() || 'Exam Notesheet';
+      await this.callbacks.onTitleChange(title.value);
     });
 
-    // Page Navigation Tabs (Front, Back, Dual)
-    const tabsContainer = row1.createDiv({ cls: 'notesheet-nav-tabs' });
+    const actions = toolbar.createDiv({ cls: 'notesheet-toolbar-actions', attr: { 'aria-label': 'Notesheet actions' } });
+    const toolbarId = ++nextToolbarId;
+    let activePanel: { trigger: HTMLButtonElement; panel: HTMLElement } | null = null;
 
-    const createTabBtn = (tabKey: 'front' | 'back' | 'both', label: string, iconName: string) => {
-      const btn = tabsContainer.createEl('button', {
-        cls: `notesheet-tab-btn ${this.activeTab === tabKey ? 'active' : ''}`
-      });
-      const iconSpan = btn.createSpan({ cls: 'tab-icon' });
-      setIcon(iconSpan, iconName);
-      btn.createSpan({ text: label });
-
-      btn.addEventListener('click', () => {
-        if (this.activeTab !== tabKey) {
-          this.activeTab = tabKey;
-          tabsContainer.findAll('.notesheet-tab-btn').forEach(el => el.removeClass('active'));
-          btn.addClass('active');
-          this.callbacks.onTabChange(tabKey);
-        }
-      });
+    const closePanel = (restoreFocus = false) => {
+      if (!activePanel) return;
+      const { trigger, panel } = activePanel;
+      activePanel = null;
+      trigger.setAttribute('aria-expanded', 'false');
+      panel.hidden = true;
+      if (restoreFocus) trigger.focus();
     };
 
-    createTabBtn('front', 'Page 1: Front', 'file-text');
-    createTabBtn('back', 'Page 2: Back', 'file-text');
-    createTabBtn('both', 'Dual View', 'columns');
-
-    // Right action buttons
-    const actionsContainer = row1.createDiv({ cls: 'notesheet-toolbar-actions' });
-
-    // Manage Categories button
-    const catBtn = actionsContainer.createEl('button', {
-      cls: 'notesheet-btn-toolbar',
-      text: '🎨 Categories'
-    });
-    catBtn.title = 'Add, edit, or color-code categories';
-    catBtn.addEventListener('click', () => this.callbacks.onOpenCategoryManager());
-
-    // Add Card button
-    const addCardBtn = actionsContainer.createEl('button', {
-      cls: 'notesheet-btn-toolbar',
-      text: '+ Add Card'
-    });
-    addCardBtn.addEventListener('click', () => this.callbacks.onAddCard());
-
-    // Import from Note button
-    const importBtn = actionsContainer.createEl('button', {
-      cls: 'notesheet-btn-toolbar',
-      text: '📥 Import Block'
-    });
-    importBtn.addEventListener('click', () => this.callbacks.onOpenPicker());
-
-    // Sync All button
-    const syncBtn = actionsContainer.createEl('button', { cls: 'notesheet-btn-toolbar' });
-    const syncIcon = syncBtn.createSpan();
-    setIcon(syncIcon, 'refresh-cw');
-    syncBtn.createSpan({ text: ' Sync' });
-    syncBtn.title = 'Refresh all blocks from source notes';
-    syncBtn.addEventListener('click', async () => {
-      syncIcon.addClass('rotating');
-      await this.callbacks.onSyncAll();
-      setTimeout(() => syncIcon.removeClass('rotating'), 600);
-    });
-
-    // Print Preview Button
-    const previewBtn = actionsContainer.createEl('button', {
-      cls: 'notesheet-btn-toolbar preview-btn'
-    });
-    const previewIcon = previewBtn.createSpan();
-    setIcon(previewIcon, 'eye');
-    previewBtn.createSpan({ text: ' Print Preview' });
-    previewBtn.title = 'Preview pages exactly as they will look when printed';
-    previewBtn.addEventListener('click', () => this.callbacks.onPrintPreview());
-
-    // Print Exam Notesheet Button
-    const printBtn = actionsContainer.createEl('button', {
-      cls: 'notesheet-btn-toolbar print-btn mod-cta'
-    });
-    const printIcon = printBtn.createSpan();
-    setIcon(printIcon, 'printer');
-    printBtn.createSpan({ text: ' Print / PDF' });
-    printBtn.title = 'Print or export front & back pages for exam';
-    printBtn.addEventListener('click', () => this.callbacks.onPrint());
-
-    // Row 2: Typography, Columns, Margins, Categories & Exam Print Density Controls
-    const row2 = this.containerEl.createDiv({ cls: 'notesheet-toolbar-row formatting-row' });
-
-    // Columns selector
-    const colGroup = row2.createDiv({ cls: 'toolbar-group' });
-    colGroup.createSpan({ text: 'Columns:', cls: 'group-label' });
-    const colSelect = colGroup.createEl('select', { cls: 'notesheet-select' });
-    [1, 2, 3, 4].forEach(colCount => {
-      const opt = colSelect.createEl('option', {
-        text: `${colCount} col${colCount > 1 ? 's' : ''}`,
-        value: colCount.toString()
+    const makePanel = (key: string, label: string, text: string, icon?: string) => {
+      const id = `notesheet-${key}-${toolbarId}`;
+      const trigger = actions.createEl('button', {
+        cls: 'notesheet-btn-toolbar',
+        text,
+        attr: { type: 'button', 'aria-label': label, 'aria-expanded': 'false', 'aria-controls': id, title: label }
       });
-      if (this.data.settings.columns === colCount) opt.selected = true;
-    });
-    colSelect.addEventListener('change', async () => {
-      this.data.settings.columns = parseInt(colSelect.value, 10);
-      await this.callbacks.onSettingChange();
-    });
+      if (icon) setIcon(trigger, icon);
 
-    // Font Size Stepper
-    const fontGroup = row2.createDiv({ cls: 'toolbar-group' });
-    fontGroup.createSpan({ text: 'Font Size:', cls: 'group-label' });
-    const fontSelect = fontGroup.createEl('select', { cls: 'notesheet-select' });
-    const sizes = [6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 11, 12];
-    sizes.forEach(sz => {
-      const opt = fontSelect.createEl('option', {
-        text: `${sz} pt`,
-        value: sz.toString()
+      // Keep each panel immediately after its trigger in keyboard navigation order.
+      const panel = actions.createDiv({
+        cls: `notesheet-toolbar-panel notesheet-${key}-panel`,
+        attr: { id, role: 'group', 'aria-label': label }
       });
-      if (this.data.settings.fontSize === sz) opt.selected = true;
+      panel.hidden = true;
+
+      trigger.addEventListener('click', () => {
+        const wasOpen = activePanel?.panel === panel;
+        closePanel();
+        if (!wasOpen) {
+          activePanel = { trigger, panel };
+          panel.hidden = false;
+          trigger.setAttribute('aria-expanded', 'true');
+        }
+      });
+      return { trigger, panel };
+    };
+
+    toolbar.addEventListener('focusout', (event) => {
+      const next = event.relatedTarget as Node | null;
+      if (activePanel && next !== activePanel.trigger && !activePanel.panel.contains(next)) closePanel();
     });
-    fontSelect.addEventListener('change', async () => {
-      this.data.settings.fontSize = parseFloat(fontSelect.value);
-      await this.callbacks.onSettingChange();
+    toolbar.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && activePanel) {
+        event.preventDefault();
+        event.stopPropagation();
+        closePanel(true);
+      }
     });
 
-    // Margins
-    const marginGroup = row2.createDiv({ cls: 'toolbar-group' });
-    marginGroup.createSpan({ text: 'Margins:', cls: 'group-label' });
-    const marginSelect = marginGroup.createEl('select', { cls: 'notesheet-select' });
-    [
-      { id: 'tight', name: 'Tight (0.2in)' },
-      { id: 'compact', name: 'Compact (0.3in)' },
-      { id: 'normal', name: 'Normal (0.5in)' }
-    ].forEach(m => {
-      const opt = marginSelect.createEl('option', { text: m.name, value: m.id });
-      if (this.data.settings.margins === m.id) opt.selected = true;
+    const add = makePanel('add', 'Add', '+ Add');
+    add.trigger.addClass('mod-cta', 'notesheet-add-button');
+    let destination: SheetSide = 'front';
+    const side = selectField<SheetSide>(add.panel, 'Add to', destination, [
+      ['front', 'Front'],
+      ['back', 'Back']
+    ], (value) => { destination = value; });
+    const updateDestination = () => {
+      side.parentElement!.hidden = this.pageView !== 'both';
+    };
+    updateDestination();
+
+    const addToPage = (callback: (side: SheetSide) => void) => {
+      const side = this.pageView === 'both' ? destination : this.pageView;
+      closePanel(true);
+      callback(side);
+    };
+    panelAction(add.panel, 'New card', 'plus', () => addToPage(this.callbacks.onAddCard));
+    panelAction(add.panel, 'Import from note', 'file-input', () => addToPage(this.callbacks.onOpenPicker));
+
+    this.renderLayout(makePanel('layout', 'Layout', 'Layout').panel);
+
+    const print = actions.createEl('button', {
+      cls: 'notesheet-btn-toolbar',
+      text: 'Print / PDF',
+      attr: { type: 'button', 'aria-label': 'Print / PDF', title: 'Preview front and back for printing or PDF export' }
     });
-    marginSelect.addEventListener('change', async () => {
-      this.data.settings.margins = marginSelect.value as any;
-      await this.callbacks.onSettingChange();
+    print.addEventListener('click', () => {
+      closePanel();
+      this.callbacks.onPrintPreview();
     });
 
-    // Density Selector (Compact vs Normal)
-    const densityGroup = row2.createDiv({ cls: 'toolbar-group' });
-    densityGroup.createSpan({ text: 'Density:', cls: 'group-label' });
-    const densitySelect = densityGroup.createEl('select', { cls: 'notesheet-select' });
-    [
-      { id: 'compact', name: 'Compact' },
-      { id: 'normal', name: 'Normal' }
-    ].forEach(d => {
-      const opt = densitySelect.createEl('option', { text: d.name, value: d.id });
-      if ((this.data.settings.density || 'compact') === d.id) opt.selected = true;
+    const more = makePanel('more', 'More sheet actions', '', 'more-horizontal');
+    panelAction(more.panel, 'Manage categories', 'palette', () => {
+      closePanel(true);
+      this.callbacks.onOpenCategoryManager();
     });
-    densitySelect.addEventListener('change', async () => {
-      this.data.settings.density = densitySelect.value as any;
-      await this.callbacks.onSettingChange();
+    const refresh = panelAction(more.panel, 'Refresh from source notes', 'refresh-cw', async () => {
+      closePanel(true);
+      refresh.disabled = true;
+      try {
+        await this.callbacks.onSyncAll();
+      } finally {
+        refresh.disabled = false;
+      }
     });
-
-    // Toggle Auto-Fit to Page (Ensures cards fit cleanly onto 1 page per sheet)
-    const autoFitGroup = row2.createDiv({ cls: 'toolbar-group' });
-    const autoFitCheck = autoFitGroup.createEl('input', { type: 'checkbox', cls: 'notesheet-checkbox' });
-    autoFitCheck.checked = this.data.settings.autoFitPage !== false;
-    const autoFitLabel = autoFitGroup.createSpan({ text: 'Fit Page', cls: 'checkbox-label' });
-    autoFitCheck.title = 'Automatically scale cards so each page fits cleanly on 1 printed sheet';
-    autoFitLabel.title = autoFitCheck.title;
-    autoFitCheck.addEventListener('change', async () => {
-      this.data.settings.autoFitPage = autoFitCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    autoFitLabel.addEventListener('click', () => {
-      autoFitCheck.checked = !autoFitCheck.checked;
-      autoFitCheck.dispatchEvent(new Event('change'));
+    selectField<PageView>(more.panel, 'Show pages', this.pageView, [
+      ['both', 'Both'],
+      ['front', 'Front'],
+      ['back', 'Back']
+    ], (value) => {
+      this.pageView = value;
+      updateDestination();
+      this.callbacks.onPageViewChange(value);
     });
 
-    // Paper Size
-    const paperGroup = row2.createDiv({ cls: 'toolbar-group' });
-    paperGroup.createSpan({ text: 'Paper:', cls: 'group-label' });
-    const paperSelect = paperGroup.createEl('select', { cls: 'notesheet-select' });
-    [
-      { id: 'letter', name: 'US Letter' },
-      { id: 'a4', name: 'A4' }
-    ].forEach(p => {
-      const opt = paperSelect.createEl('option', { text: p.name, value: p.id });
-      if (this.data.settings.pageSize === p.id) opt.selected = true;
-    });
-    paperSelect.addEventListener('change', async () => {
-      this.data.settings.pageSize = paperSelect.value as any;
-      await this.callbacks.onSettingChange();
-    });
-
-    // Toggle Card Borders
-    const borderGroup = row2.createDiv({ cls: 'toolbar-group' });
-    const borderCheck = borderGroup.createEl('input', { type: 'checkbox', cls: 'notesheet-checkbox' });
-    borderCheck.checked = this.data.settings.showBorders;
-    const borderLabel = borderGroup.createSpan({ text: 'Borders', cls: 'checkbox-label' });
-    borderCheck.title = 'Toggle card border boxes on or off in app and print';
-    borderLabel.title = borderCheck.title;
-    borderCheck.addEventListener('change', async () => {
-      this.data.settings.showBorders = borderCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    borderLabel.addEventListener('click', () => {
-      borderCheck.checked = !borderCheck.checked;
-      borderCheck.dispatchEvent(new Event('change'));
-    });
-
-    // Toggle Card Background (Grey on/off)
-    const bgGroup = row2.createDiv({ cls: 'toolbar-group' });
-    const bgCheck = bgGroup.createEl('input', { type: 'checkbox', cls: 'notesheet-checkbox' });
-    bgCheck.checked = Boolean(this.data.settings.showCardBackground);
-    const bgLabel = bgGroup.createSpan({ text: 'Background', cls: 'checkbox-label' });
-    bgCheck.title = 'Toggle subtle grey card background on or off in app and print';
-    bgLabel.title = bgCheck.title;
-    bgCheck.addEventListener('change', async () => {
-      this.data.settings.showCardBackground = bgCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    bgLabel.addEventListener('click', () => {
-      bgCheck.checked = !bgCheck.checked;
-      bgCheck.dispatchEvent(new Event('change'));
-    });
-
-    // Toggle Category Titles (Show/Hide)
-    const catTitlesGroup = row2.createDiv({ cls: 'toolbar-group' });
-    const catCheck = catTitlesGroup.createEl('input', { type: 'checkbox', cls: 'notesheet-checkbox' });
-    catCheck.checked = this.data.settings.showCategoryTitles;
-    const catLabel = catTitlesGroup.createSpan({ text: 'Category Titles', cls: 'checkbox-label' });
-    catCheck.addEventListener('change', async () => {
-      this.data.settings.showCategoryTitles = catCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    catLabel.addEventListener('click', () => {
-      catCheck.checked = !catCheck.checked;
-      catCheck.dispatchEvent(new Event('change'));
-    });
-
-    // Toggle Card Titles (Show/Hide)
-    const cardTitlesGroup = row2.createDiv({ cls: 'toolbar-group' });
-    const cardTitlesCheck = cardTitlesGroup.createEl('input', { type: 'checkbox', cls: 'notesheet-checkbox' });
-    cardTitlesCheck.checked = this.data.settings.showCardTitles;
-    const cardTitlesLabel = cardTitlesGroup.createSpan({ text: 'Card Titles', cls: 'checkbox-label' });
-    cardTitlesCheck.addEventListener('change', async () => {
-      this.data.settings.showCardTitles = cardTitlesCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    cardTitlesLabel.addEventListener('click', () => {
-      cardTitlesCheck.checked = !cardTitlesCheck.checked;
-      cardTitlesCheck.dispatchEvent(new Event('change'));
-    });
-
-    return this.containerEl;
+    return toolbar;
   }
+
+  private renderLayout(panel: HTMLElement): void {
+    const { settings } = this.data;
+    const change = this.callbacks.onSettingChange;
+
+    const page = panel.createEl('fieldset');
+    page.createEl('legend', { text: 'Page' });
+    selectField(page, 'Paper', settings.pageSize, [
+      ['letter', 'US Letter'],
+      ['a4', 'A4']
+    ], (value) => { settings.pageSize = value; return change(); });
+    selectField(page, 'Margins', settings.margins, [
+      ['tight', 'Tight (0.2 in)'],
+      ['compact', 'Compact (0.3 in)'],
+      ['normal', 'Normal (0.5 in)']
+    ], (value) => { settings.margins = value; return change(); });
+    selectField(page, 'Columns', settings.columns, [1, 2, 3, 4].map(value => [value, String(value)]),
+      (value) => { settings.columns = value; return change(); });
+    checkboxField(page, 'Fit content to one page', settings.autoFitPage !== false,
+      (checked) => { settings.autoFitPage = checked; return change(); });
+
+    const cards = panel.createEl('fieldset');
+    cards.createEl('legend', { text: 'Cards' });
+    const sizes = [...new Set([6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 11, 12, settings.fontSize])].sort((a, b) => a - b);
+    selectField(cards, 'Font size', settings.fontSize, sizes.map(value => [value, `${value} pt`]),
+      (value) => { settings.fontSize = value; return change(); });
+    selectField(cards, 'Density', settings.density || 'compact', [
+      ['compact', 'Compact'],
+      ['normal', 'Normal']
+    ], (value) => { settings.density = value; return change(); });
+    checkboxField(cards, 'Borders', settings.showBorders,
+      (checked) => { settings.showBorders = checked; return change(); });
+    checkboxField(cards, 'Background', Boolean(settings.showCardBackground),
+      (checked) => { settings.showCardBackground = checked; return change(); });
+    checkboxField(cards, 'Category titles', settings.showCategoryTitles,
+      (checked) => { settings.showCategoryTitles = checked; return change(); });
+    checkboxField(cards, 'Card titles', settings.showCardTitles,
+      (checked) => { settings.showCardTitles = checked; return change(); });
+  }
+}
+
+function selectField<T extends string | number>(
+  parent: HTMLElement,
+  label: string,
+  selected: T,
+  options: [T, string][],
+  onChange: (value: T) => void | Promise<void>
+): HTMLSelectElement {
+  const field = parent.createEl('label', { cls: 'notesheet-panel-field', text: label });
+  const select = field.createEl('select', { cls: 'notesheet-select' });
+  for (const [value, text] of options) {
+    select.createEl('option', { text, value: String(value) });
+  }
+  select.value = String(selected);
+  select.addEventListener('change', async () => {
+    const option = options[select.selectedIndex];
+    if (option) await onChange(option[0]);
+  });
+  return select;
+}
+
+function checkboxField(
+  parent: HTMLElement,
+  label: string,
+  checked: boolean,
+  onChange: (checked: boolean) => Promise<void>
+): void {
+  const field = parent.createEl('label', { cls: 'notesheet-panel-checkbox' });
+  const checkbox = field.createEl('input', { type: 'checkbox' });
+  checkbox.checked = checked;
+  field.createSpan({ text: label });
+  checkbox.addEventListener('change', () => onChange(checkbox.checked));
+}
+
+function panelAction(
+  parent: HTMLElement,
+  label: string,
+  icon: string,
+  action: () => void | Promise<void>
+): HTMLButtonElement {
+  const button = parent.createEl('button', { cls: 'notesheet-panel-action', attr: { type: 'button' } });
+  setIcon(button.createSpan(), icon);
+  button.createSpan({ text: label });
+  button.addEventListener('click', action);
+  return button;
 }

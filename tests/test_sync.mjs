@@ -111,6 +111,12 @@ const deserialized = store.deserialize(serialized);
 assert(deserialized.title === 'PHYS 240 Final Exam', `Deserialized title matches: ${deserialized.title}`);
 assert(deserialized.pages.length === 2, 'Deserialized has 2 pages (front & back)');
 
+const legacyData = { ...defaultData, pages: [defaultData.pages[0]] };
+for (const legacyContent of [store.serialize(legacyData), JSON.stringify(legacyData)]) {
+  const pages = store.deserialize(legacyContent).pages;
+  assert(pages.map(page => page.id).join(',') === 'front,back', 'Restores the drop target for a missing back page');
+}
+
 // Test 6: Categories Feature
 console.log('\nTest Suite 6: Categories and Color Assignment');
 assert(defaultData.categories && defaultData.categories.length >= 5, `Has default category presets (count: ${defaultData.categories.length})`);
@@ -236,11 +242,15 @@ assert(normalizeCodeLanguages(csCode).includes('```csharp'), 'Normalizes C# to c
 // Test 10: Card Editing State & Edit Behaviors
 console.log('\nTest Suite 10: Card Editing State & Edit Behaviors');
 const editTestItem = { id: 'test-edit-1', title: 'Test Card', content: 'hello', order: 1, updatedAt: Date.now() };
-const normalCard = new NotesheetCard(mockApp, {}, {}, editTestItem, {}, [], 'front', {});
+const normalCard = new NotesheetCard(mockApp, {}, {}, editTestItem, {}, [], {});
 assert(normalCard.getIsEditing() === false, 'Card starts not editing by default');
 
-const autoEditCard = new NotesheetCard(mockApp, {}, {}, editTestItem, {}, [], 'front', {}, { startInEditMode: true });
+const autoEditCard = new NotesheetCard(mockApp, {}, {}, editTestItem, {}, [], {}, { startInEditMode: true });
 assert(autoEditCard.getIsEditing() === true, 'Card with startInEditMode starts in edit state');
+
+// An image inserted next to a repeated card title must survive title deduplication.
+const imageContent = 'Test Card ![[Attachments/diagram.png]]\nCaption';
+assert(normalCard.getDisplayContent(imageContent, editTestItem.title) === imageContent, 'Preserves an image on the same line as the title');
 
 console.log(`\n========================================`);
 console.log(`TEST SUMMARY: ${passed} passed, ${failed} failed.`);

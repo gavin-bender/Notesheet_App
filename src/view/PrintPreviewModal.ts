@@ -1,6 +1,6 @@
 import { App, Modal, setIcon } from 'obsidian';
 import { NotesheetData } from '../types';
-import type { NotesheetView } from './NotesheetView';
+import type { NotesheetView, PrintMode } from './NotesheetView';
 
 export class PrintPreviewModal extends Modal {
   private data: NotesheetData;
@@ -72,19 +72,27 @@ export class PrintPreviewModal extends Modal {
       this.autoFitZoom(zoomLabel);
     });
 
+    const traceOption = headerRight.createEl('label', {
+      cls: 'notesheet-preview-trace-option',
+      attr: { title: 'Print card outlines and dotted writing guides' }
+    });
+    const trace = traceOption.createEl('input', { type: 'checkbox' });
+    traceOption.createSpan({ text: 'Trace Print' });
+    const printMode = (): PrintMode => trace.checked ? 'trace' : 'standard';
+    trace.addEventListener('change', () => this.renderPages(printMode()));
+
     // Direct Print Button
     const printBtn = headerRight.createEl('button', {
       cls: 'notesheet-btn-toolbar print-btn mod-cta'
     });
     const printIcon = printBtn.createSpan();
     setIcon(printIcon, 'printer');
-    printBtn.createSpan({ text: ' Print / PDF' });
+    printBtn.createSpan({ text: ' Print / Save PDF' });
     printBtn.title = 'Print or export front & back pages for exam';
     printBtn.addEventListener('click', () => {
+      const mode = printMode();
       this.close();
-      setTimeout(() => {
-        this.view.printNotesheet();
-      }, 100);
+      setTimeout(() => this.view.printNotesheet(mode), 100);
     });
 
     // Close Button
@@ -100,29 +108,30 @@ export class PrintPreviewModal extends Modal {
 
     // Inner container holding both pages
     this.previewWrapperEl = viewerBackdrop.createDiv({
-      cls: `notesheet-preview-container notesheet-print-container density-${this.data.settings.density || 'compact'}`
+      cls: `notesheet-preview-container notesheet-print-layout density-${this.data.settings.density || 'compact'}`
     });
     this.previewWrapperEl.style.setProperty('--notesheet-font-size', `${this.data.settings.fontSize}pt`);
     this.previewWrapperEl.style.setProperty('--notesheet-columns', `${this.data.settings.columns}`);
 
-    // Generate exact print page elements
-    const pages = this.view.createPrintPageElements();
-    pages.forEach((pageEl, idx) => {
+    this.renderPages(printMode());
+    this.updateZoom(zoomLabel);
+
+    setTimeout(() => {
+      this.autoFitZoom(zoomLabel);
+    }, 50);
+  }
+
+  private renderPages(mode: PrintMode): void {
+    this.previewWrapperEl.empty();
+    this.view.createPrintPageElements().forEach((pageEl, idx) => {
       const pageWrapper = this.previewWrapperEl.createDiv({ cls: 'notesheet-preview-page-wrapper' });
       pageWrapper.createDiv({
         cls: 'notesheet-preview-sheet-tag',
         text: idx === 0 ? 'Page 1 — Front' : 'Page 2 — Back'
       });
       pageWrapper.appendChild(pageEl);
-      this.view.updatePageFit(pageEl);
+      this.view.preparePrintPage(pageEl, mode);
     });
-
-    this.updateZoom(zoomLabel);
-
-    // Auto-fit zoom after DOM layout
-    setTimeout(() => {
-      this.autoFitZoom(zoomLabel);
-    }, 50);
   }
 
   private autoFitZoom(labelEl?: HTMLElement) {

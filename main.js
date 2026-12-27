@@ -27,7 +27,7 @@ __export(main_exports, {
   default: () => NotesheetPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian15 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_CATEGORIES = [
@@ -95,6 +95,15 @@ function createDefaultNotesheetData(title = "Exam Notesheet") {
 
 // src/storage/NotesheetStore.ts
 var import_obsidian = require("obsidian");
+function ensureFrontAndBack(data) {
+  if (!data.pages.some((page) => page.id === "front")) {
+    data.pages.unshift({ id: "front", name: "Front (Page 1)", items: [] });
+  }
+  if (!data.pages.some((page) => page.id === "back")) {
+    data.pages.push({ id: "back", name: "Back (Page 2)", items: [] });
+  }
+  return data;
+}
 var NotesheetStore = class {
   constructor(app) {
     this.app = app;
@@ -155,15 +164,7 @@ ${jsonStr}
               }
             }
           }
-          if (!parsed.pages.some((p) => p.id === "front")) {
-            parsed.pages.unshift({ id: "front", name: "Front (Page 1)", items: [] });
-          }
-          if (!parsed.pages.some((p) => p.id === "back")) {
-            if (parsed.pages.length === 1) {
-              parsed.pages.push({ id: "back", name: "Back (Page 2)", items: [] });
-            }
-          }
-          return parsed;
+          return ensureFrontAndBack(parsed);
         }
       } catch (err) {
         console.error("Error parsing notesheet JSON:", err);
@@ -189,7 +190,7 @@ ${jsonStr}
             parsed.settings.showCardBackground = false;
           }
         }
-        return parsed;
+        return ensureFrontAndBack(parsed);
       }
     } catch {
     }
@@ -577,238 +578,257 @@ var SyncManager = class {
 };
 
 // src/view/NotesheetView.ts
-var import_obsidian11 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/view/Toolbar.ts
 var import_obsidian3 = require("obsidian");
+var nextToolbarId = 0;
 var NotesheetToolbar = class {
-  constructor(app, data, activeTab, callbacks) {
-    this.app = app;
+  constructor(data, pageView, callbacks) {
     this.data = data;
-    this.activeTab = activeTab;
+    this.pageView = pageView;
     this.callbacks = callbacks;
   }
   render(container) {
-    this.containerEl = container.createDiv({ cls: "notesheet-toolbar" });
-    const row1 = this.containerEl.createDiv({ cls: "notesheet-toolbar-row primary-row" });
-    const titleContainer = row1.createDiv({ cls: "notesheet-title-container" });
-    const titleInput = titleContainer.createEl("input", {
-      type: "text",
+    const toolbar = container.createDiv({ cls: "notesheet-toolbar" });
+    const title = toolbar.createEl("input", {
       cls: "notesheet-title-input",
-      value: this.data.title || "Exam Notesheet"
+      type: "text",
+      value: this.data.title || "Exam Notesheet",
+      attr: { "aria-label": "Notesheet title" }
     });
-    titleInput.addEventListener("change", async () => {
-      this.data.title = titleInput.value.trim() || "Exam Notesheet";
-      await this.callbacks.onTitleChange(this.data.title);
+    title.addEventListener("change", async () => {
+      title.value = title.value.trim() || "Exam Notesheet";
+      await this.callbacks.onTitleChange(title.value);
     });
-    const tabsContainer = row1.createDiv({ cls: "notesheet-nav-tabs" });
-    const createTabBtn = (tabKey, label, iconName) => {
-      const btn = tabsContainer.createEl("button", {
-        cls: `notesheet-tab-btn ${this.activeTab === tabKey ? "active" : ""}`
+    const actions = toolbar.createDiv({ cls: "notesheet-toolbar-actions", attr: { "aria-label": "Notesheet actions" } });
+    const toolbarId = ++nextToolbarId;
+    let activePanel = null;
+    const closePanel = (restoreFocus = false) => {
+      if (!activePanel) return;
+      const { trigger, panel } = activePanel;
+      activePanel = null;
+      trigger.setAttribute("aria-expanded", "false");
+      panel.hidden = true;
+      if (restoreFocus) trigger.focus();
+    };
+    const makePanel = (key, label, text, icon) => {
+      const id = `notesheet-${key}-${toolbarId}`;
+      const trigger = actions.createEl("button", {
+        cls: "notesheet-btn-toolbar",
+        text,
+        attr: { type: "button", "aria-label": label, "aria-expanded": "false", "aria-controls": id, title: label }
       });
-      const iconSpan = btn.createSpan({ cls: "tab-icon" });
-      (0, import_obsidian3.setIcon)(iconSpan, iconName);
-      btn.createSpan({ text: label });
-      btn.addEventListener("click", () => {
-        if (this.activeTab !== tabKey) {
-          this.activeTab = tabKey;
-          tabsContainer.findAll(".notesheet-tab-btn").forEach((el) => el.removeClass("active"));
-          btn.addClass("active");
-          this.callbacks.onTabChange(tabKey);
+      if (icon) (0, import_obsidian3.setIcon)(trigger, icon);
+      const panel = actions.createDiv({
+        cls: `notesheet-toolbar-panel notesheet-${key}-panel`,
+        attr: { id, role: "group", "aria-label": label }
+      });
+      panel.hidden = true;
+      trigger.addEventListener("click", () => {
+        const wasOpen = activePanel?.panel === panel;
+        closePanel();
+        if (!wasOpen) {
+          activePanel = { trigger, panel };
+          panel.hidden = false;
+          trigger.setAttribute("aria-expanded", "true");
         }
       });
+      return { trigger, panel };
     };
-    createTabBtn("front", "Page 1: Front", "file-text");
-    createTabBtn("back", "Page 2: Back", "file-text");
-    createTabBtn("both", "Dual View", "columns");
-    const actionsContainer = row1.createDiv({ cls: "notesheet-toolbar-actions" });
-    const catBtn = actionsContainer.createEl("button", {
+    toolbar.addEventListener("focusout", (event) => {
+      const next = event.relatedTarget;
+      if (activePanel && next !== activePanel.trigger && !activePanel.panel.contains(next)) closePanel();
+    });
+    toolbar.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && activePanel) {
+        event.preventDefault();
+        event.stopPropagation();
+        closePanel(true);
+      }
+    });
+    const add = makePanel("add", "Add", "+ Add");
+    add.trigger.addClass("mod-cta", "notesheet-add-button");
+    let destination = "front";
+    const side = selectField(add.panel, "Add to", destination, [
+      ["front", "Front"],
+      ["back", "Back"]
+    ], (value) => {
+      destination = value;
+    });
+    const updateDestination = () => {
+      side.parentElement.hidden = this.pageView !== "both";
+    };
+    updateDestination();
+    const addToPage = (callback) => {
+      const side2 = this.pageView === "both" ? destination : this.pageView;
+      closePanel(true);
+      callback(side2);
+    };
+    panelAction(add.panel, "New card", "plus", () => addToPage(this.callbacks.onAddCard));
+    panelAction(add.panel, "Import from note", "file-input", () => addToPage(this.callbacks.onOpenPicker));
+    this.renderLayout(makePanel("layout", "Layout", "Layout").panel);
+    const print = actions.createEl("button", {
       cls: "notesheet-btn-toolbar",
-      text: "\u{1F3A8} Categories"
+      text: "Print / PDF",
+      attr: { type: "button", "aria-label": "Print / PDF", title: "Preview front and back for printing or PDF export" }
     });
-    catBtn.title = "Add, edit, or color-code categories";
-    catBtn.addEventListener("click", () => this.callbacks.onOpenCategoryManager());
-    const addCardBtn = actionsContainer.createEl("button", {
-      cls: "notesheet-btn-toolbar",
-      text: "+ Add Card"
+    print.addEventListener("click", () => {
+      closePanel();
+      this.callbacks.onPrintPreview();
     });
-    addCardBtn.addEventListener("click", () => this.callbacks.onAddCard());
-    const importBtn = actionsContainer.createEl("button", {
-      cls: "notesheet-btn-toolbar",
-      text: "\u{1F4E5} Import Block"
+    const more = makePanel("more", "More sheet actions", "", "more-horizontal");
+    panelAction(more.panel, "Manage categories", "palette", () => {
+      closePanel(true);
+      this.callbacks.onOpenCategoryManager();
     });
-    importBtn.addEventListener("click", () => this.callbacks.onOpenPicker());
-    const syncBtn = actionsContainer.createEl("button", { cls: "notesheet-btn-toolbar" });
-    const syncIcon = syncBtn.createSpan();
-    (0, import_obsidian3.setIcon)(syncIcon, "refresh-cw");
-    syncBtn.createSpan({ text: " Sync" });
-    syncBtn.title = "Refresh all blocks from source notes";
-    syncBtn.addEventListener("click", async () => {
-      syncIcon.addClass("rotating");
-      await this.callbacks.onSyncAll();
-      setTimeout(() => syncIcon.removeClass("rotating"), 600);
+    const refresh = panelAction(more.panel, "Refresh from source notes", "refresh-cw", async () => {
+      closePanel(true);
+      refresh.disabled = true;
+      try {
+        await this.callbacks.onSyncAll();
+      } finally {
+        refresh.disabled = false;
+      }
     });
-    const previewBtn = actionsContainer.createEl("button", {
-      cls: "notesheet-btn-toolbar preview-btn"
+    selectField(more.panel, "Show pages", this.pageView, [
+      ["both", "Both"],
+      ["front", "Front"],
+      ["back", "Back"]
+    ], (value) => {
+      this.pageView = value;
+      updateDestination();
+      this.callbacks.onPageViewChange(value);
     });
-    const previewIcon = previewBtn.createSpan();
-    (0, import_obsidian3.setIcon)(previewIcon, "eye");
-    previewBtn.createSpan({ text: " Print Preview" });
-    previewBtn.title = "Preview pages exactly as they will look when printed";
-    previewBtn.addEventListener("click", () => this.callbacks.onPrintPreview());
-    const printBtn = actionsContainer.createEl("button", {
-      cls: "notesheet-btn-toolbar print-btn mod-cta"
+    return toolbar;
+  }
+  renderLayout(panel) {
+    const { settings } = this.data;
+    const change = this.callbacks.onSettingChange;
+    const page = panel.createEl("fieldset");
+    page.createEl("legend", { text: "Page" });
+    selectField(page, "Paper", settings.pageSize, [
+      ["letter", "US Letter"],
+      ["a4", "A4"]
+    ], (value) => {
+      settings.pageSize = value;
+      return change();
     });
-    const printIcon = printBtn.createSpan();
-    (0, import_obsidian3.setIcon)(printIcon, "printer");
-    printBtn.createSpan({ text: " Print / PDF" });
-    printBtn.title = "Print or export front & back pages for exam";
-    printBtn.addEventListener("click", () => this.callbacks.onPrint());
-    const row2 = this.containerEl.createDiv({ cls: "notesheet-toolbar-row formatting-row" });
-    const colGroup = row2.createDiv({ cls: "toolbar-group" });
-    colGroup.createSpan({ text: "Columns:", cls: "group-label" });
-    const colSelect = colGroup.createEl("select", { cls: "notesheet-select" });
-    [1, 2, 3, 4].forEach((colCount) => {
-      const opt = colSelect.createEl("option", {
-        text: `${colCount} col${colCount > 1 ? "s" : ""}`,
-        value: colCount.toString()
-      });
-      if (this.data.settings.columns === colCount) opt.selected = true;
+    selectField(page, "Margins", settings.margins, [
+      ["tight", "Tight (0.2 in)"],
+      ["compact", "Compact (0.3 in)"],
+      ["normal", "Normal (0.5 in)"]
+    ], (value) => {
+      settings.margins = value;
+      return change();
     });
-    colSelect.addEventListener("change", async () => {
-      this.data.settings.columns = parseInt(colSelect.value, 10);
-      await this.callbacks.onSettingChange();
+    selectField(
+      page,
+      "Columns",
+      settings.columns,
+      [1, 2, 3, 4].map((value) => [value, String(value)]),
+      (value) => {
+        settings.columns = value;
+        return change();
+      }
+    );
+    checkboxField(
+      page,
+      "Fit content to one page",
+      settings.autoFitPage !== false,
+      (checked) => {
+        settings.autoFitPage = checked;
+        return change();
+      }
+    );
+    const cards = panel.createEl("fieldset");
+    cards.createEl("legend", { text: "Cards" });
+    const sizes = [.../* @__PURE__ */ new Set([6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 11, 12, settings.fontSize])].sort((a, b) => a - b);
+    selectField(
+      cards,
+      "Font size",
+      settings.fontSize,
+      sizes.map((value) => [value, `${value} pt`]),
+      (value) => {
+        settings.fontSize = value;
+        return change();
+      }
+    );
+    selectField(cards, "Density", settings.density || "compact", [
+      ["compact", "Compact"],
+      ["normal", "Normal"]
+    ], (value) => {
+      settings.density = value;
+      return change();
     });
-    const fontGroup = row2.createDiv({ cls: "toolbar-group" });
-    fontGroup.createSpan({ text: "Font Size:", cls: "group-label" });
-    const fontSelect = fontGroup.createEl("select", { cls: "notesheet-select" });
-    const sizes = [6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 11, 12];
-    sizes.forEach((sz) => {
-      const opt = fontSelect.createEl("option", {
-        text: `${sz} pt`,
-        value: sz.toString()
-      });
-      if (this.data.settings.fontSize === sz) opt.selected = true;
-    });
-    fontSelect.addEventListener("change", async () => {
-      this.data.settings.fontSize = parseFloat(fontSelect.value);
-      await this.callbacks.onSettingChange();
-    });
-    const marginGroup = row2.createDiv({ cls: "toolbar-group" });
-    marginGroup.createSpan({ text: "Margins:", cls: "group-label" });
-    const marginSelect = marginGroup.createEl("select", { cls: "notesheet-select" });
-    [
-      { id: "tight", name: "Tight (0.2in)" },
-      { id: "compact", name: "Compact (0.3in)" },
-      { id: "normal", name: "Normal (0.5in)" }
-    ].forEach((m) => {
-      const opt = marginSelect.createEl("option", { text: m.name, value: m.id });
-      if (this.data.settings.margins === m.id) opt.selected = true;
-    });
-    marginSelect.addEventListener("change", async () => {
-      this.data.settings.margins = marginSelect.value;
-      await this.callbacks.onSettingChange();
-    });
-    const densityGroup = row2.createDiv({ cls: "toolbar-group" });
-    densityGroup.createSpan({ text: "Density:", cls: "group-label" });
-    const densitySelect = densityGroup.createEl("select", { cls: "notesheet-select" });
-    [
-      { id: "compact", name: "Compact" },
-      { id: "normal", name: "Normal" }
-    ].forEach((d) => {
-      const opt = densitySelect.createEl("option", { text: d.name, value: d.id });
-      if ((this.data.settings.density || "compact") === d.id) opt.selected = true;
-    });
-    densitySelect.addEventListener("change", async () => {
-      this.data.settings.density = densitySelect.value;
-      await this.callbacks.onSettingChange();
-    });
-    const autoFitGroup = row2.createDiv({ cls: "toolbar-group" });
-    const autoFitCheck = autoFitGroup.createEl("input", { type: "checkbox", cls: "notesheet-checkbox" });
-    autoFitCheck.checked = this.data.settings.autoFitPage !== false;
-    const autoFitLabel = autoFitGroup.createSpan({ text: "Fit Page", cls: "checkbox-label" });
-    autoFitCheck.title = "Automatically scale cards so each page fits cleanly on 1 printed sheet";
-    autoFitLabel.title = autoFitCheck.title;
-    autoFitCheck.addEventListener("change", async () => {
-      this.data.settings.autoFitPage = autoFitCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    autoFitLabel.addEventListener("click", () => {
-      autoFitCheck.checked = !autoFitCheck.checked;
-      autoFitCheck.dispatchEvent(new Event("change"));
-    });
-    const paperGroup = row2.createDiv({ cls: "toolbar-group" });
-    paperGroup.createSpan({ text: "Paper:", cls: "group-label" });
-    const paperSelect = paperGroup.createEl("select", { cls: "notesheet-select" });
-    [
-      { id: "letter", name: "US Letter" },
-      { id: "a4", name: "A4" }
-    ].forEach((p) => {
-      const opt = paperSelect.createEl("option", { text: p.name, value: p.id });
-      if (this.data.settings.pageSize === p.id) opt.selected = true;
-    });
-    paperSelect.addEventListener("change", async () => {
-      this.data.settings.pageSize = paperSelect.value;
-      await this.callbacks.onSettingChange();
-    });
-    const borderGroup = row2.createDiv({ cls: "toolbar-group" });
-    const borderCheck = borderGroup.createEl("input", { type: "checkbox", cls: "notesheet-checkbox" });
-    borderCheck.checked = this.data.settings.showBorders;
-    const borderLabel = borderGroup.createSpan({ text: "Borders", cls: "checkbox-label" });
-    borderCheck.title = "Toggle card border boxes on or off in app and print";
-    borderLabel.title = borderCheck.title;
-    borderCheck.addEventListener("change", async () => {
-      this.data.settings.showBorders = borderCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    borderLabel.addEventListener("click", () => {
-      borderCheck.checked = !borderCheck.checked;
-      borderCheck.dispatchEvent(new Event("change"));
-    });
-    const bgGroup = row2.createDiv({ cls: "toolbar-group" });
-    const bgCheck = bgGroup.createEl("input", { type: "checkbox", cls: "notesheet-checkbox" });
-    bgCheck.checked = Boolean(this.data.settings.showCardBackground);
-    const bgLabel = bgGroup.createSpan({ text: "Background", cls: "checkbox-label" });
-    bgCheck.title = "Toggle subtle grey card background on or off in app and print";
-    bgLabel.title = bgCheck.title;
-    bgCheck.addEventListener("change", async () => {
-      this.data.settings.showCardBackground = bgCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    bgLabel.addEventListener("click", () => {
-      bgCheck.checked = !bgCheck.checked;
-      bgCheck.dispatchEvent(new Event("change"));
-    });
-    const catTitlesGroup = row2.createDiv({ cls: "toolbar-group" });
-    const catCheck = catTitlesGroup.createEl("input", { type: "checkbox", cls: "notesheet-checkbox" });
-    catCheck.checked = this.data.settings.showCategoryTitles;
-    const catLabel = catTitlesGroup.createSpan({ text: "Category Titles", cls: "checkbox-label" });
-    catCheck.addEventListener("change", async () => {
-      this.data.settings.showCategoryTitles = catCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    catLabel.addEventListener("click", () => {
-      catCheck.checked = !catCheck.checked;
-      catCheck.dispatchEvent(new Event("change"));
-    });
-    const cardTitlesGroup = row2.createDiv({ cls: "toolbar-group" });
-    const cardTitlesCheck = cardTitlesGroup.createEl("input", { type: "checkbox", cls: "notesheet-checkbox" });
-    cardTitlesCheck.checked = this.data.settings.showCardTitles;
-    const cardTitlesLabel = cardTitlesGroup.createSpan({ text: "Card Titles", cls: "checkbox-label" });
-    cardTitlesCheck.addEventListener("change", async () => {
-      this.data.settings.showCardTitles = cardTitlesCheck.checked;
-      await this.callbacks.onSettingChange();
-    });
-    cardTitlesLabel.addEventListener("click", () => {
-      cardTitlesCheck.checked = !cardTitlesCheck.checked;
-      cardTitlesCheck.dispatchEvent(new Event("change"));
-    });
-    return this.containerEl;
+    checkboxField(
+      cards,
+      "Borders",
+      settings.showBorders,
+      (checked) => {
+        settings.showBorders = checked;
+        return change();
+      }
+    );
+    checkboxField(
+      cards,
+      "Background",
+      Boolean(settings.showCardBackground),
+      (checked) => {
+        settings.showCardBackground = checked;
+        return change();
+      }
+    );
+    checkboxField(
+      cards,
+      "Category titles",
+      settings.showCategoryTitles,
+      (checked) => {
+        settings.showCategoryTitles = checked;
+        return change();
+      }
+    );
+    checkboxField(
+      cards,
+      "Card titles",
+      settings.showCardTitles,
+      (checked) => {
+        settings.showCardTitles = checked;
+        return change();
+      }
+    );
   }
 };
+function selectField(parent, label, selected, options, onChange) {
+  const field = parent.createEl("label", { cls: "notesheet-panel-field", text: label });
+  const select = field.createEl("select", { cls: "notesheet-select" });
+  for (const [value, text] of options) {
+    select.createEl("option", { text, value: String(value) });
+  }
+  select.value = String(selected);
+  select.addEventListener("change", async () => {
+    const option = options[select.selectedIndex];
+    if (option) await onChange(option[0]);
+  });
+  return select;
+}
+function checkboxField(parent, label, checked, onChange) {
+  const field = parent.createEl("label", { cls: "notesheet-panel-checkbox" });
+  const checkbox = field.createEl("input", { type: "checkbox" });
+  checkbox.checked = checked;
+  field.createSpan({ text: label });
+  checkbox.addEventListener("change", () => onChange(checkbox.checked));
+}
+function panelAction(parent, label, icon, action) {
+  const button = parent.createEl("button", { cls: "notesheet-panel-action", attr: { type: "button" } });
+  (0, import_obsidian3.setIcon)(button.createSpan(), icon);
+  button.createSpan({ text: label });
+  button.addEventListener("click", action);
+  return button;
+}
 
 // src/view/NotesheetCard.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/view/IconRenderer.ts
 var import_obsidian4 = require("obsidian");
@@ -1111,9 +1131,101 @@ async function highlightCodeBlocks(container) {
   }
 }
 
+// src/view/MathFormatting.ts
+var standaloneMath = /^(\$+)[ \t]*((?:\\.|[^$\\])+?)[ \t]*\1$/;
+var codeFence = /^ {0,3}(?:`{3,}(?!`)[^`]*|~{3,}.*)$/;
+function isBareBoxedMath(line) {
+  if (!/^\\boxed[ \t]*\{/.test(line)) return false;
+  let depth = 0;
+  for (const token of line.matchAll(/\\.|[{}]/g)) {
+    if (token[0] === "{") {
+      depth++;
+    } else if (token[0] === "}") {
+      depth--;
+      if (depth === 0) return token.index === line.length - 1;
+    }
+  }
+  return false;
+}
+function formatStandaloneMath(markdown) {
+  let fence = "";
+  let mathFenceLength = 0;
+  return markdown.split("\n").map((line) => {
+    const text = line.trim();
+    if (mathFenceLength) {
+      const closing = text.match(/^[^$]*(\${2,})$/)?.[1];
+      if (closing && closing.length >= mathFenceLength) mathFenceLength = 0;
+      return line;
+    }
+    if (fence) {
+      if (line.match(/^ {0,3}(`{3,}|~{3,})[ \t\r]*$/)?.[1].startsWith(fence)) fence = "";
+      return line;
+    }
+    if (codeFence.test(line.trimEnd())) {
+      fence = text.match(/^(`+|~+)/)[0];
+      return line;
+    }
+    if (/^(?: {4}| {0,3}\t)/.test(line)) return line;
+    const math = text.match(standaloneMath)?.[2].trim();
+    if (math) return `
+$$
+${math}
+$$
+`;
+    if (isBareBoxedMath(text)) return `
+$$
+${text}
+$$
+`;
+    mathFenceLength = text.match(/^(\${2,})[^$]*$/)?.[1].length ?? 0;
+    return line;
+  }).join("\n");
+}
+
+// src/view/CardImages.ts
+var import_obsidian7 = require("obsidian");
+var imageExtensions = ["avif", "bmp", "gif", "jpeg", "jpg", "png", "svg", "webp"];
+var imageFileAccept = imageExtensions.map((extension) => `.${extension}`).join(",");
+function isImageFile(filename) {
+  const dot = filename.lastIndexOf(".");
+  return dot > 0 && imageExtensions.includes(filename.slice(dot + 1).toLowerCase());
+}
+async function importCardImage(app, image, sourcePath) {
+  const filename = image.name.replace(/[\\/:*?"<>|#^\[\]]/g, "-");
+  const data = await image.arrayBuffer();
+  if (app.fileManager.getAvailablePathForAttachment) {
+    const path2 = await app.fileManager.getAvailablePathForAttachment(filename, sourcePath);
+    return app.vault.createBinary(path2, data);
+  }
+  const folder = sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1);
+  const extension = filename.lastIndexOf(".");
+  let path = folder + filename;
+  for (let suffix = 1; app.vault.getAbstractFileByPath(path); suffix++) {
+    path = `${folder}${filename.slice(0, extension)} ${suffix}${filename.slice(extension)}`;
+  }
+  return app.vault.createBinary(path, data);
+}
+var CardImagePicker = class extends import_obsidian7.FuzzySuggestModal {
+  constructor(app, onSelect) {
+    super(app);
+    this.onSelect = onSelect;
+    this.setPlaceholder("Search vault images\u2026");
+    this.emptyStateText = "No matching images in the vault";
+  }
+  getItems() {
+    return this.app.vault.getFiles().filter((file) => isImageFile(file.name));
+  }
+  getItemText(file) {
+    return file.path;
+  }
+  onChooseItem(file) {
+    this.onSelect(file);
+  }
+};
+
 // src/view/NotesheetCard.ts
 var NotesheetCard = class {
-  constructor(app, component, syncManager, item, settings, categories, currentPageId, callbacks, options) {
+  constructor(app, component, syncManager, item, settings, categories, callbacks, options) {
     this.isEditing = false;
     this.app = app;
     this.component = component;
@@ -1121,7 +1233,6 @@ var NotesheetCard = class {
     this.item = item;
     this.settings = settings;
     this.categories = categories;
-    this.currentPageId = currentPageId;
     this.callbacks = callbacks;
     this.options = options || {};
     if (this.options.startInEditMode) {
@@ -1130,6 +1241,9 @@ var NotesheetCard = class {
   }
   getIsEditing() {
     return this.isEditing;
+  }
+  get markdownSourcePath() {
+    return this.item.sourceFile || this.options.notesheetFile?.path || "";
   }
   startEditing(focus = true) {
     if (this.isEditing) return;
@@ -1158,6 +1272,13 @@ var NotesheetCard = class {
     });
     this.cardEl.dataset.itemId = this.item.id;
     this.cardEl.setAttribute("draggable", this.isEditing ? "false" : "true");
+    this.cardEl.addEventListener("dblclick", (event) => {
+      const target = event.target;
+      if (this.isEditing || target.closest("button, a, .notesheet-card-drag-handle")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.startEditing(true);
+    });
     if (category) {
       this.cardEl.style.setProperty("--card-cat-color", category.color);
     } else {
@@ -1186,8 +1307,8 @@ var NotesheetCard = class {
       const banner = this.cardEl.createDiv({ cls: "notesheet-category-banner" });
       banner.style.backgroundColor = `${category.color}18`;
       banner.style.borderColor = category.color;
-      const dot2 = banner.createSpan({ cls: "category-color-dot" });
-      dot2.style.backgroundColor = category.color;
+      const dot = banner.createSpan({ cls: "category-color-dot" });
+      dot.style.backgroundColor = category.color;
       const title = banner.createSpan({ cls: "category-banner-title" });
       title.style.color = category.color;
       renderTextWithIcons(title, category.name);
@@ -1195,24 +1316,9 @@ var NotesheetCard = class {
     const headerEl = this.cardEl.createDiv({ cls: "notesheet-card-header" });
     const headerLeft = headerEl.createDiv({ cls: "notesheet-card-header-left" });
     const dragHandle = headerLeft.createSpan({ cls: "notesheet-card-drag-handle" });
-    (0, import_obsidian7.setIcon)(dragHandle, "grip-vertical");
-    dragHandle.title = "Drag to reorder card";
-    const catPill = headerLeft.createSpan({
-      cls: `notesheet-card-category-pill ${category ? "active" : ""}`
-    });
-    const dot = catPill.createSpan({
-      cls: `category-color-dot ${category ? "" : "unassigned"}`
-    });
-    if (category) {
-      dot.style.backgroundColor = category.color;
-      catPill.title = `Category: ${category.name} (Click to change)`;
-    } else {
-      catPill.title = "Assign category (Click to choose)";
-    }
-    catPill.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.openCategoryMenu(e);
-    });
+    (0, import_obsidian8.setIcon)(dragHandle, "grip-vertical");
+    dragHandle.title = "Drag to move card within or between pages";
+    dragHandle.setAttribute("aria-hidden", "true");
     const displayTitle = this.cleanFormatting(this.item.title || "", true);
     const hasVisibleTitle = Boolean(this.settings.showCardTitles && displayTitle && !this.options.hideCardTitle);
     if (hasVisibleTitle) {
@@ -1223,54 +1329,32 @@ var NotesheetCard = class {
     } else {
       this.cardEl.addClass("has-no-title");
     }
-    const actionsEl = headerEl.createDiv({ cls: "notesheet-card-actions" });
-    const targetPage = this.currentPageId === "front" ? "back" : "front";
-    const targetLabel = this.currentPageId === "front" ? "\u2192 Back" : "\u2192 Front";
-    const movePageBtn = actionsEl.createEl("button", {
+    const actions = headerEl.createDiv({ cls: "notesheet-card-actions" });
+    const cardName = this.cleanFormatting(displayTitle, false) || "untitled card";
+    const editBtn = actions.createEl("button", {
       cls: "notesheet-btn-icon",
-      text: targetLabel
+      attr: { type: "button", "aria-label": `Edit ${cardName}`, title: "Edit card" }
     });
-    movePageBtn.title = `Move to ${targetPage === "front" ? "Page 1 (Front)" : "Page 2 (Back)"}`;
-    movePageBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.callbacks.onMovePage(this.item, targetPage);
+    (0, import_obsidian8.setIcon)(editBtn, "pencil");
+    editBtn.addEventListener("click", () => this.startEditing(true));
+    const moreBtn = actions.createEl("button", {
+      cls: "notesheet-btn-icon",
+      attr: {
+        type: "button",
+        "aria-label": `Actions for ${cardName}`,
+        "aria-haspopup": "menu",
+        title: "More card actions"
+      }
     });
-    const moveUpBtn = actionsEl.createEl("button", { cls: "notesheet-btn-icon" });
-    (0, import_obsidian7.setIcon)(moveUpBtn, "chevron-up");
-    moveUpBtn.title = "Move up";
-    moveUpBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.callbacks.onMoveOrder(this.item, "up");
-    });
-    const moveDownBtn = actionsEl.createEl("button", { cls: "notesheet-btn-icon" });
-    (0, import_obsidian7.setIcon)(moveDownBtn, "chevron-down");
-    moveDownBtn.title = "Move down";
-    moveDownBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.callbacks.onMoveOrder(this.item, "down");
-    });
-    const editBtn = actionsEl.createEl("button", { cls: "notesheet-btn-icon" });
-    (0, import_obsidian7.setIcon)(editBtn, "pencil");
-    editBtn.title = "Edit content (two-way syncs to note)";
-    editBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.startEditing(true);
-    });
-    const deleteBtn = actionsEl.createEl("button", { cls: "notesheet-btn-icon btn-danger" });
-    (0, import_obsidian7.setIcon)(deleteBtn, "trash-2");
-    deleteBtn.title = "Remove from notesheet";
-    deleteBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.callbacks.onDelete(this.item);
-    });
+    (0, import_obsidian8.setIcon)(moreBtn, "more-horizontal");
+    moreBtn.addEventListener("click", () => this.openCardMenu(moreBtn));
     const bodyEl = this.cardEl.createDiv({ cls: "notesheet-card-body" });
-    const contentToRender = normalizeCodeLanguages(
-      this.getDisplayContent(
-        this.item.content,
-        displayTitle,
-        this.settings.showCardTitles
-      )
+    const displayContent = this.getDisplayContent(
+      this.item.content,
+      displayTitle,
+      this.settings.showCardTitles
     );
+    const contentToRender = formatStandaloneMath(normalizeCodeLanguages(displayContent));
     const stripCodeActions = () => {
       bodyEl.querySelectorAll(
         'pre button, .copy-code-button, button.copy-code-button, div.copy-code-button, .code-block-action, .copy-code-button-text, .code-block-flair, pre [class*="copy" i], [aria-label*="copy" i], [title*="copy" i], div[aria-label*="copy" i]'
@@ -1286,26 +1370,17 @@ var NotesheetCard = class {
       });
       observer.observe(bodyEl, { childList: true, subtree: true });
     }
-    import_obsidian7.MarkdownRenderer.render(
+    import_obsidian8.MarkdownRenderer.render(
       this.app,
       contentToRender,
       bodyEl,
-      this.item.sourceFile || "",
+      this.markdownSourcePath,
       this.component
     ).then(() => {
       stripCodeActions();
       requestAnimationFrame(stripCodeActions);
       setTimeout(stripCodeActions, 50);
       highlightCodeBlocks(bodyEl);
-    });
-    this.cardEl.addEventListener("dblclick", (e) => {
-      const target = e.target;
-      if (target.closest("button") || target.closest(".notesheet-btn-icon") || target.closest(".notesheet-card-category-pill") || target.closest(".notesheet-card-drag-handle") || target.closest("a")) {
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      this.startEditing(true);
     });
   }
   /**
@@ -1329,6 +1404,7 @@ var NotesheetCard = class {
     if (lines.length <= 1) {
       return content;
     }
+    if (/^(?:\$|\\boxed[ \t]*\{)/.test(lines[0]) || lines[0].includes("![")) return content;
     const cleanFirstLine = this.cleanFormatting(lines[0], false).toLowerCase();
     const cleanTitle = this.cleanFormatting(title, false).toLowerCase();
     if (cleanFirstLine && cleanTitle) {
@@ -1341,8 +1417,33 @@ var NotesheetCard = class {
     }
     return content;
   }
-  openCategoryMenu(event) {
-    const menu = new import_obsidian7.Menu();
+  showMenu(menu, anchor) {
+    const { left, bottom } = anchor.getBoundingClientRect();
+    menu.setUseNativeMenu?.(false);
+    menu.showAtPosition({ x: left, y: bottom }, anchor.ownerDocument);
+  }
+  openCardMenu(anchor) {
+    const menu = new import_obsidian8.Menu();
+    if (this.item.sourceFile) {
+      menu.addItem((item) => item.setTitle("Open source note").setIcon("file-text").onClick(() => this.openSourceNote()));
+    }
+    menu.addItem((item) => item.setTitle("Change category").setIcon("tag").onClick(() => {
+      setTimeout(() => {
+        if (anchor.isConnected) this.openCategoryMenu(anchor);
+      }, 0);
+    }));
+    menu.addSeparator();
+    if (this.options.otherPageName) {
+      menu.addItem((item) => item.setTitle(`Move to ${this.options.otherPageName}`).setIcon("arrow-right").onClick(() => this.callbacks.onMovePage(this.item)));
+    }
+    menu.addItem((item) => item.setTitle("Move up").setIcon("chevron-up").setDisabled(!this.options.canMoveUp).onClick(() => this.callbacks.onMoveOrder(this.item, "up")));
+    menu.addItem((item) => item.setTitle("Move down").setIcon("chevron-down").setDisabled(!this.options.canMoveDown).onClick(() => this.callbacks.onMoveOrder(this.item, "down")));
+    menu.addSeparator();
+    menu.addItem((item) => item.setTitle("Remove from notesheet").setIcon("trash-2").onClick(() => this.callbacks.onDelete(this.item)));
+    this.showMenu(menu, anchor);
+  }
+  openCategoryMenu(anchor) {
+    const menu = new import_obsidian8.Menu();
     menu.addItem((item) => {
       item.setTitle("None (No Category)").setChecked(!this.item.categoryId).onClick(async () => {
         this.item.categoryId = void 0;
@@ -1361,12 +1462,12 @@ var NotesheetCard = class {
     if (this.callbacks.onOpenCategoryManager) {
       menu.addSeparator();
       menu.addItem((item) => {
-        item.setTitle("\u{1F3A8} Manage Categories...").setIcon("palette").onClick(() => {
+        item.setTitle("Manage categories").setIcon("palette").onClick(() => {
           this.callbacks.onOpenCategoryManager?.();
         });
       });
     }
-    menu.showAtMouseEvent(event);
+    this.showMenu(menu, anchor);
   }
   renderEditMode() {
     this.cardEl.empty();
@@ -1379,27 +1480,22 @@ var NotesheetCard = class {
       cls: "notesheet-card-title-input",
       value: this.item.title || ""
     });
-    titleInput.placeholder = "Card Title (optional)";
-    const titleIconBtn = inputsRow.createEl("button", {
-      cls: "notesheet-btn-icon notesheet-icon-picker-btn",
-      attr: { "aria-label": "Insert icon shortcode (Cmd+I)", title: "Insert Icon (Cmd+I)" }
-    });
-    (0, import_obsidian7.setIcon)(titleIconBtn, "smile");
-    titleIconBtn.createSpan({ text: " Icon", cls: "notesheet-btn-label" });
-    titleIconBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      openIconPickerForElement(this.app, titleInput);
-    });
-    const catSelect = inputsRow.createEl("select", { cls: "notesheet-select" });
+    titleInput.placeholder = "Card title (optional)";
+    titleInput.setAttribute("aria-label", "Card title");
+    const catSelect = inputsRow.createEl("select", { cls: "notesheet-select", attr: { "aria-label": "Category" } });
     const defaultOpt = catSelect.createEl("option", { text: "-- No Category --", value: "" });
     if (!this.item.categoryId) defaultOpt.selected = true;
     for (const cat of this.categories) {
       const opt = catSelect.createEl("option", { text: `\u25CF ${cat.name}`, value: cat.id });
       if (this.item.categoryId === cat.id) opt.selected = true;
     }
-    if (this.item.sourceFile && this.item.blockId) {
-      const syncInfo = editWrapper.createDiv({ cls: "notesheet-sync-notice" });
-      (0, import_obsidian7.setIcon)(syncInfo, "refresh-cw");
+    const linked = Boolean(this.item.sourceFile && this.item.blockId);
+    if (linked) {
+      const syncInfo = editWrapper.createEl("button", {
+        cls: "notesheet-sync-notice",
+        attr: { type: "button" }
+      });
+      (0, import_obsidian8.setIcon)(syncInfo, "refresh-cw");
       const filename = this.item.sourceFile.split("/").pop()?.replace(".md", "") || this.item.sourceFile;
       syncInfo.createSpan({
         text: ` Live-linked to "${filename}". Changes will update note.`
@@ -1410,23 +1506,93 @@ var NotesheetCard = class {
       });
     }
     const textareaToolbar = editWrapper.createDiv({ cls: "notesheet-card-textarea-toolbar" });
-    const textareaIconBtn = textareaToolbar.createEl("button", {
-      cls: "notesheet-btn-icon notesheet-icon-picker-btn",
-      attr: { "aria-label": "Insert icon shortcode (Cmd+I)", title: "Insert Icon (Cmd+I)" }
+    const insertBtn = textareaToolbar.createEl("button", {
+      cls: "notesheet-btn-toolbar notesheet-insert-button",
+      text: "Insert",
+      attr: { type: "button", "aria-haspopup": "menu" }
     });
-    (0, import_obsidian7.setIcon)(textareaIconBtn, "sparkles");
-    textareaIconBtn.createSpan({ text: " Insert Icon", cls: "notesheet-btn-label" });
-    textareaIconBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      openIconPickerForElement(this.app, textarea);
-    });
+    (0, import_obsidian8.setIcon)(insertBtn.createSpan(), "chevron-down");
+    const imageInput = textareaToolbar.createEl("input", { type: "file" });
+    imageInput.hidden = true;
+    imageInput.accept = imageFileAccept;
+    imageInput.multiple = true;
     const shortcutHint = textareaToolbar.createSpan({ cls: "notesheet-toolbar-hint" });
-    shortcutHint.setText("Shift+Enter to finish \u2022 \u2318I for icons");
+    shortcutHint.setText("Shift+Enter to save");
     const textarea = editWrapper.createEl("textarea", {
-      cls: "notesheet-card-textarea"
+      cls: "notesheet-card-textarea",
+      attr: { "aria-label": "Card content" }
     });
     textarea.value = this.item.content;
     textarea.rows = Math.min(15, Math.max(3, this.item.content.split("\n").length + 1));
+    const insertImages = (files) => {
+      if (!files.length || !editWrapper.isConnected) return;
+      const embeds = files.map((file) => `!${this.app.fileManager.generateMarkdownLink(file, this.markdownSourcePath)}`);
+      const { value, selectionStart, selectionEnd } = textarea;
+      const lineBefore = value.slice(0, selectionStart).split("\n").pop() ?? "";
+      const atLineEnd = selectionEnd === value.length || value[selectionEnd] === "\n";
+      const preserveLine = atLineEnd && (lineBefore.trimEnd().endsWith("$$") || /^ {0,3}(?:`{3,}|~{3,})\s*$/.test(lineBefore) || formatStandaloneMath(lineBefore) !== lineBefore);
+      textarea.setRangeText(`${preserveLine ? "\n" : ""}${embeds.join(" ")}`, selectionStart, selectionEnd, "end");
+      textarea.focus();
+    };
+    let importingImages = false;
+    const importImages = async (images) => {
+      if (!images.length || importingImages || saveBtn.disabled || !editWrapper.isConnected) return;
+      importingImages = true;
+      insertBtn.disabled = saveBtn.disabled = cancelBtn.disabled = true;
+      textarea.readOnly = true;
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      const attachments = [];
+      try {
+        for (const image of images) {
+          if (!editWrapper.isConnected) break;
+          if (!isImageFile(image.name)) {
+            new import_obsidian8.Notice(`Notesheet: Unsupported image format for "${image.name}".`);
+            continue;
+          }
+          try {
+            attachments.push(await importCardImage(this.app, image, this.markdownSourcePath));
+          } catch {
+            new import_obsidian8.Notice(`Notesheet: Could not import "${image.name}".`);
+          }
+        }
+        textarea.setSelectionRange(start, end);
+        insertImages(attachments);
+      } finally {
+        textarea.readOnly = false;
+        insertBtn.disabled = saveBtn.disabled = cancelBtn.disabled = false;
+        importingImages = false;
+      }
+    };
+    insertBtn.addEventListener("click", () => {
+      const menu = new import_obsidian8.Menu();
+      const pickIcon = (target) => {
+        setTimeout(() => {
+          if (editWrapper.isConnected) void openIconPickerForElement(this.app, target);
+        }, 0);
+      };
+      menu.addItem((item) => item.setTitle("Icon in title").setIcon("smile").onClick(() => pickIcon(titleInput)));
+      menu.addItem((item) => item.setTitle("Icon in content").setIcon("sparkles").onClick(() => pickIcon(textarea)));
+      menu.addSeparator();
+      menu.addItem((item) => item.setTitle("Image from vault").setIcon("image").onClick(() => {
+        setTimeout(() => {
+          if (editWrapper.isConnected) new CardImagePicker(this.app, (file) => insertImages([file])).open();
+        }, 0);
+      }));
+      menu.addItem((item) => item.setTitle("Upload image from device").setIcon("upload").onClick(() => imageInput.click()));
+      this.showMenu(menu, insertBtn);
+    });
+    imageInput.addEventListener("change", () => {
+      const images = Array.from(imageInput.files ?? []);
+      imageInput.value = "";
+      void importImages(images);
+    });
+    textarea.addEventListener("paste", (event) => {
+      const images = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith("image/"));
+      if (!images.length) return;
+      event.preventDefault();
+      void importImages(images);
+    });
     const handleKeydown = (e, el) => {
       if (e.key === "Enter" && (e.shiftKey || e.metaKey || e.ctrlKey)) {
         e.preventDefault();
@@ -1442,7 +1608,7 @@ var NotesheetCard = class {
       }
       if ((e.metaKey || e.ctrlKey) && (e.key === "i" || e.key === "I")) {
         e.preventDefault();
-        openIconPickerForElement(this.app, el);
+        if (el !== textarea || !importingImages) openIconPickerForElement(this.app, el);
       }
     };
     const handleInput = (e, el) => {
@@ -1457,15 +1623,20 @@ var NotesheetCard = class {
     textarea.addEventListener("keydown", (e) => handleKeydown(e, textarea));
     textarea.addEventListener("input", (e) => handleInput(e, textarea));
     const btnRow = editWrapper.createDiv({ cls: "notesheet-card-edit-buttons" });
-    const cancelBtn = btnRow.createEl("button", { text: "Cancel" });
+    const cancelBtn = btnRow.createEl("button", { text: "Cancel", attr: { type: "button" } });
     cancelBtn.addEventListener("click", () => {
       this.isEditing = false;
       this.cardEl.setAttribute("draggable", "true");
       this.cardEl.removeClass("is-editing");
       this.renderViewMode();
     });
-    const saveBtn = btnRow.createEl("button", { text: "Save & Sync", cls: "mod-cta" });
+    const saveBtn = btnRow.createEl("button", {
+      text: linked ? "Save & Sync" : "Save card",
+      cls: "mod-cta",
+      attr: { type: "button" }
+    });
     const handleSave = async () => {
+      if (saveBtn.disabled) return;
       const newContent = textarea.value.trim();
       const newTitle = titleInput.value.trim();
       const newCatId = catSelect.value || void 0;
@@ -1479,7 +1650,7 @@ var NotesheetCard = class {
         saveBtn.setAttribute("disabled", "true");
         const ok = await this.syncManager.syncCardToSourceNote(this.item, newContent);
         if (ok) {
-          new import_obsidian7.Notice(`Notesheet: Updated source note "${this.item.sourceFile}"`);
+          new import_obsidian8.Notice(`Notesheet: Updated source note "${this.item.sourceFile}"`);
         }
       }
       await this.callbacks.onUpdate(this.item);
@@ -1501,14 +1672,14 @@ var NotesheetCard = class {
   async openSourceNote() {
     if (!this.item.sourceFile) return;
     const file = this.app.vault.getAbstractFileByPath(this.item.sourceFile);
-    if (file instanceof import_obsidian7.TFile) {
-      const leaf = this.app.workspace.getLeaf(false);
-      await leaf.openFile(file);
+    if (file instanceof import_obsidian8.TFile) {
       if (this.item.blockId) {
-        new import_obsidian7.Notice(`Opened "${file.basename}" (^${this.item.blockId})`);
+        await this.app.workspace.openLinkText(`${file.path}#^${this.item.blockId}`, this.markdownSourcePath, false);
+      } else {
+        await this.app.workspace.getLeaf(false).openFile(file);
       }
     } else {
-      new import_obsidian7.Notice(`Could not find "${this.item.sourceFile}".`);
+      new import_obsidian8.Notice(`Could not find "${this.item.sourceFile}".`);
     }
   }
   updateContent(content) {
@@ -1520,8 +1691,8 @@ var NotesheetCard = class {
 };
 
 // src/view/BlockPickerModal.ts
-var import_obsidian8 = require("obsidian");
-var BlockPickerModal = class extends import_obsidian8.Modal {
+var import_obsidian9 = require("obsidian");
+var BlockPickerModal = class extends import_obsidian9.Modal {
   constructor(app, blockManager, defaultTargetPageId, onSelectBlock) {
     super(app);
     this.files = [];
@@ -1536,7 +1707,7 @@ var BlockPickerModal = class extends import_obsidian8.Modal {
     contentEl.empty();
     contentEl.addClass("notesheet-picker-modal");
     contentEl.createEl("h2", { text: "Import Block from Vault Note" });
-    new import_obsidian8.Setting(contentEl).setName("Target Page").setDesc("Select which page of the notesheet to place this block").addDropdown((dd) => {
+    new import_obsidian9.Setting(contentEl).setName("Target Page").setDesc("Select which page of the notesheet to place this block").addDropdown((dd) => {
       dd.addOption("front", "Page 1 (Front)");
       dd.addOption("back", "Page 2 (Back)");
       dd.setValue(this.targetPageId);
@@ -1545,7 +1716,7 @@ var BlockPickerModal = class extends import_obsidian8.Modal {
       });
     });
     this.files = this.app.vault.getMarkdownFiles().filter((f) => !f.name.endsWith(".notesheet.md"));
-    const fileSetting = new import_obsidian8.Setting(contentEl).setName("Select Source Note").setDesc("Pick a note to extract formulas, definitions, or blocks from");
+    const fileSetting = new import_obsidian9.Setting(contentEl).setName("Select Source Note").setDesc("Pick a note to extract formulas, definitions, or blocks from");
     const selectEl = fileSetting.controlEl.createEl("select", { cls: "dropdown" });
     selectEl.createEl("option", { text: "-- Choose a note --", value: "" });
     for (const file of this.files) {
@@ -1559,7 +1730,7 @@ var BlockPickerModal = class extends import_obsidian8.Modal {
         return;
       }
       const file = this.app.vault.getAbstractFileByPath(selectedPath);
-      if (file instanceof import_obsidian8.TFile) {
+      if (file instanceof import_obsidian9.TFile) {
         this.selectedFile = file;
         await this.loadBlocksForFile(file, blocksContainer);
       }
@@ -1630,7 +1801,7 @@ var BlockPickerModal = class extends import_obsidian8.Modal {
       const snippetEl = cardEl.createEl("pre", { cls: "notesheet-picker-snippet" });
       snippetEl.setText(blk.content.length > 200 ? blk.content.substring(0, 197) + "..." : blk.content);
       const addBtn = cardEl.createEl("button", {
-        text: `+ Add to ${this.targetPageId === "front" ? "Front" : "Back"}`,
+        text: "Add linked block",
         cls: "mod-cta"
       });
       addBtn.addEventListener("click", async () => {
@@ -1640,7 +1811,7 @@ var BlockPickerModal = class extends import_obsidian8.Modal {
           const fileText = await this.app.vault.read(this.selectedFile);
           const updated = this.blockManager.updateBlockInContent(fileText, blockId, blk.content);
           await this.app.vault.modify(this.selectedFile, updated);
-          new import_obsidian8.Notice(`Added anchor ^${blockId} to "${this.selectedFile.basename}"`);
+          new import_obsidian9.Notice(`Added anchor ^${blockId} to "${this.selectedFile.basename}"`);
         }
         const newItem = {
           id: "item-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
@@ -1653,7 +1824,7 @@ var BlockPickerModal = class extends import_obsidian8.Modal {
           updatedAt: Date.now()
         };
         this.onSelectBlock(newItem, this.targetPageId);
-        new import_obsidian8.Notice(`Added "${blk.title}" to ${this.targetPageId === "front" ? "Page 1 (Front)" : "Page 2 (Back)"}`);
+        new import_obsidian9.Notice(`Added "${blk.title}" to ${this.targetPageId === "front" ? "Page 1 (Front)" : "Page 2 (Back)"}`);
         this.close();
       });
     }
@@ -1665,7 +1836,7 @@ var BlockPickerModal = class extends import_obsidian8.Modal {
 };
 
 // src/view/CategoryManagerModal.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 var COLOR_PRESETS = [
   { name: "Blue", color: "#2563eb" },
   { name: "Green", color: "#16a34a" },
@@ -1678,7 +1849,7 @@ var COLOR_PRESETS = [
   { name: "Orange", color: "#ea580c" },
   { name: "Gray", color: "#4b5563" }
 ];
-var CategoryManagerModal = class extends import_obsidian9.Modal {
+var CategoryManagerModal = class extends import_obsidian10.Modal {
   constructor(app, data, onSave) {
     super(app);
     this.data = data;
@@ -1769,7 +1940,7 @@ var CategoryManagerModal = class extends import_obsidian9.Modal {
     const handleAdd = async () => {
       const name = newNameInput.value.trim();
       if (!name) {
-        new import_obsidian9.Notice("Please enter a category name.");
+        new import_obsidian10.Notice("Please enter a category name.");
         return;
       }
       const newCat = {
@@ -1792,8 +1963,8 @@ var CategoryManagerModal = class extends import_obsidian9.Modal {
 };
 
 // src/view/PrintPreviewModal.ts
-var import_obsidian10 = require("obsidian");
-var PrintPreviewModal = class extends import_obsidian10.Modal {
+var import_obsidian11 = require("obsidian");
+var PrintPreviewModal = class extends import_obsidian11.Modal {
   constructor(app, data, view) {
     super(app);
     this.currentZoom = 0.85;
@@ -1824,7 +1995,7 @@ var PrintPreviewModal = class extends import_obsidian10.Modal {
     const headerRight = header.createDiv({ cls: "preview-header-right" });
     const zoomGroup = headerRight.createDiv({ cls: "preview-zoom-group" });
     const zoomOutBtn = zoomGroup.createEl("button", { cls: "preview-btn-icon" });
-    (0, import_obsidian10.setIcon)(zoomOutBtn, "minus");
+    (0, import_obsidian11.setIcon)(zoomOutBtn, "minus");
     zoomOutBtn.title = "Zoom out";
     zoomOutBtn.addEventListener("click", () => {
       this.currentZoom = Math.max(0.35, parseFloat((this.currentZoom - 0.1).toFixed(2)));
@@ -1832,7 +2003,7 @@ var PrintPreviewModal = class extends import_obsidian10.Modal {
     });
     const zoomLabel = zoomGroup.createSpan({ cls: "preview-zoom-label", text: `${Math.round(this.currentZoom * 100)}%` });
     const zoomInBtn = zoomGroup.createEl("button", { cls: "preview-btn-icon" });
-    (0, import_obsidian10.setIcon)(zoomInBtn, "plus");
+    (0, import_obsidian11.setIcon)(zoomInBtn, "plus");
     zoomInBtn.title = "Zoom in";
     zoomInBtn.addEventListener("click", () => {
       this.currentZoom = Math.min(1.5, parseFloat((this.currentZoom + 0.1).toFixed(2)));
@@ -1843,45 +2014,55 @@ var PrintPreviewModal = class extends import_obsidian10.Modal {
     fitBtn.addEventListener("click", () => {
       this.autoFitZoom(zoomLabel);
     });
+    const traceOption = headerRight.createEl("label", {
+      cls: "notesheet-preview-trace-option",
+      attr: { title: "Print card outlines and dotted writing guides" }
+    });
+    const trace = traceOption.createEl("input", { type: "checkbox" });
+    traceOption.createSpan({ text: "Trace Print" });
+    const printMode = () => trace.checked ? "trace" : "standard";
+    trace.addEventListener("change", () => this.renderPages(printMode()));
     const printBtn = headerRight.createEl("button", {
       cls: "notesheet-btn-toolbar print-btn mod-cta"
     });
     const printIcon = printBtn.createSpan();
-    (0, import_obsidian10.setIcon)(printIcon, "printer");
-    printBtn.createSpan({ text: " Print / PDF" });
+    (0, import_obsidian11.setIcon)(printIcon, "printer");
+    printBtn.createSpan({ text: " Print / Save PDF" });
     printBtn.title = "Print or export front & back pages for exam";
     printBtn.addEventListener("click", () => {
+      const mode = printMode();
       this.close();
-      setTimeout(() => {
-        this.view.printNotesheet();
-      }, 100);
+      setTimeout(() => this.view.printNotesheet(mode), 100);
     });
     const closeBtn = headerRight.createEl("button", { cls: "preview-btn-icon" });
-    (0, import_obsidian10.setIcon)(closeBtn, "x");
+    (0, import_obsidian11.setIcon)(closeBtn, "x");
     closeBtn.title = "Close preview (Esc)";
     closeBtn.addEventListener("click", () => {
       this.close();
     });
     const viewerBackdrop = contentEl.createDiv({ cls: "notesheet-preview-backdrop" });
     this.previewWrapperEl = viewerBackdrop.createDiv({
-      cls: `notesheet-preview-container notesheet-print-container density-${this.data.settings.density || "compact"}`
+      cls: `notesheet-preview-container notesheet-print-layout density-${this.data.settings.density || "compact"}`
     });
     this.previewWrapperEl.style.setProperty("--notesheet-font-size", `${this.data.settings.fontSize}pt`);
     this.previewWrapperEl.style.setProperty("--notesheet-columns", `${this.data.settings.columns}`);
-    const pages = this.view.createPrintPageElements();
-    pages.forEach((pageEl, idx) => {
+    this.renderPages(printMode());
+    this.updateZoom(zoomLabel);
+    setTimeout(() => {
+      this.autoFitZoom(zoomLabel);
+    }, 50);
+  }
+  renderPages(mode) {
+    this.previewWrapperEl.empty();
+    this.view.createPrintPageElements().forEach((pageEl, idx) => {
       const pageWrapper = this.previewWrapperEl.createDiv({ cls: "notesheet-preview-page-wrapper" });
       pageWrapper.createDiv({
         cls: "notesheet-preview-sheet-tag",
         text: idx === 0 ? "Page 1 \u2014 Front" : "Page 2 \u2014 Back"
       });
       pageWrapper.appendChild(pageEl);
-      this.view.updatePageFit(pageEl);
+      this.view.preparePrintPage(pageEl, mode);
     });
-    this.updateZoom(zoomLabel);
-    setTimeout(() => {
-      this.autoFitZoom(zoomLabel);
-    }, 50);
   }
   autoFitZoom(labelEl) {
     if (!this.previewWrapperEl || !this.contentEl) return;
@@ -1926,19 +2107,109 @@ function fitColumns(grid, columns, availableHeight, autoFit) {
   return { scale, height: measure(scale) };
 }
 
+// src/view/TracePrint.ts
+var MATH = ".math-block, .math-inline, mjx-container, math, .MathJax";
+var NON_TEXT = `svg, [aria-hidden="true"], ${MATH}`;
+function measureLines(body) {
+  const doc = body.ownerDocument;
+  const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const range = doc.createRange();
+  const fragments = [];
+  const addFragment = (rect, math) => {
+    if (rect.width < 1 || rect.height < 1) return;
+    fragments.push({ left: rect.left, center: rect.top + rect.height / 2, height: rect.height, math });
+  };
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent?.trim() || node.parentElement?.closest(NON_TEXT)) continue;
+    range.selectNodeContents(node);
+    for (const rect of Array.from(range.getClientRects())) addFragment(rect, false);
+  }
+  for (const formula of Array.from(body.querySelectorAll(MATH))) {
+    if (!formula.parentElement?.closest(NON_TEXT)) addFragment(formula.getBoundingClientRect(), true);
+  }
+  const lines = [];
+  fragments.sort((a, b) => a.center - b.center);
+  for (const fragment of fragments) {
+    const line = lines[lines.length - 1];
+    if (!line || Math.abs(line.center - fragment.center) > Math.min(line.height, fragment.height) * 0.5) {
+      lines.push(fragment);
+      continue;
+    }
+    line.left = Math.min(line.left, fragment.left);
+    if (line.math && !fragment.math) {
+      line.center = fragment.center;
+      line.height = fragment.height;
+      line.math = false;
+    }
+  }
+  return lines;
+}
+function makeTracePrintPage(page) {
+  for (const card of Array.from(page.querySelectorAll(".notesheet-column > .notesheet-card"))) {
+    const bounds = card.getBoundingClientRect();
+    const style = getComputedStyle(card);
+    const width = parseFloat(style.width);
+    const height = style.height;
+    const body = card.querySelector(":scope > .notesheet-card-body");
+    const lines = body ? measureLines(body) : [];
+    const guides = card.ownerDocument.createDocumentFragment();
+    if (width > 0 && bounds.width > 0) {
+      const scale = bounds.width / width;
+      const borderLeft = parseFloat(style.borderLeftWidth);
+      const borderTop = parseFloat(style.borderTopWidth);
+      const right = width - borderLeft - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+      for (const line of lines) {
+        const left = Math.max(0, (line.left - bounds.left) / scale - borderLeft);
+        const top = (line.center + line.height * 0.28 - bounds.top) / scale - borderTop;
+        if (left >= right || top < 0 || top >= bounds.height / scale) continue;
+        const guide = card.ownerDocument.createElement("span");
+        guide.className = "notesheet-trace-line";
+        guide.style.left = `${left}px`;
+        guide.style.top = `${top}px`;
+        guide.style.width = `${right - left}px`;
+        guides.appendChild(guide);
+      }
+    }
+    const headings = Array.from(card.querySelectorAll(
+      ":scope > .notesheet-category-banner, :scope > .notesheet-card-header"
+    )).map((el) => ({ el, height: getComputedStyle(el).height }));
+    for (const heading of headings) {
+      heading.el.style.height = heading.height;
+      heading.el.classList.add("notesheet-trace-heading");
+      heading.el.replaceChildren();
+    }
+    card.style.height = height;
+    card.classList.add("notesheet-trace-card");
+    card.replaceChildren(...headings.map((heading) => heading.el), guides);
+  }
+  for (const el of Array.from(page.querySelectorAll(".notesheet-page-header, .notesheet-page-footer"))) {
+    el.style.height = getComputedStyle(el).height;
+    el.classList.add("notesheet-trace-spacer");
+    el.replaceChildren();
+  }
+  page.querySelectorAll(".notesheet-empty-state").forEach((el) => el.remove());
+}
+
 // src/view/NotesheetView.ts
 var NOTESHEET_VIEW_TYPE = "notesheet-view";
-var NotesheetView = class extends import_obsidian11.ItemView {
+var PRINT_MARGINS_INCHES = { tight: 0.2, compact: 0.3, normal: 0.5 };
+var CARD_DRAG_TYPE = "application/x-obsidian-notesheet-card";
+function getItemColumn(item, index, columns) {
+  return Number.isInteger(item.column) && item.column >= 0 && item.column < columns ? item.column : index % columns;
+}
+var NotesheetView = class _NotesheetView extends import_obsidian12.ItemView {
   constructor(leaf, store, syncManager, blockManager) {
     super(leaf);
     this.currentFile = null;
     this.file = null;
-    this.activeTab = "front";
+    this.pageView = "both";
+    this.draggedCard = null;
+    this.dropIndicator = null;
     this.cardComponents = /* @__PURE__ */ new Map();
     this.initialEditCardId = null;
     this.pageObservers = [];
     this.handleBeforePrint = () => {
-      if (this.containerEl && document.body.contains(this.containerEl) && this.containerEl.offsetWidth > 0) {
+      if (!document.body.querySelector(":scope > .notesheet-print-container") && this.app.workspace.getActiveViewOfType(_NotesheetView) === this) {
         this.setupPrintContainer();
       }
     };
@@ -1950,6 +2221,9 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     this.blockManager = blockManager;
     this.data = createDefaultNotesheetData();
     this.navigation = true;
+  }
+  get paperMarginInches() {
+    return PRINT_MARGINS_INCHES[this.data.settings.margins] ?? PRINT_MARGINS_INCHES.compact;
   }
   isAnyCardEditing() {
     for (const card of this.cardComponents.values()) {
@@ -1979,7 +2253,7 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     }
     if (state?.file) {
       const file = this.app.vault.getAbstractFileByPath(state.file);
-      if (file instanceof import_obsidian11.TFile) {
+      if (file instanceof import_obsidian12.TFile) {
         await this.setFile(file);
       }
     }
@@ -1996,6 +2270,7 @@ var NotesheetView = class extends import_obsidian11.ItemView {
   async onunload() {
     window.removeEventListener("beforeprint", this.handleBeforePrint);
     window.removeEventListener("afterprint", this.handleAfterPrint);
+    this.clearCardDrag();
     this.pageObservers.forEach((obs) => obs.disconnect());
     this.pageObservers = [];
     this.cleanPrintContainer();
@@ -2009,6 +2284,7 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     return this.currentFile;
   }
   async setFile(file) {
+    if (this.currentFile?.path !== file.path) this.pageView = "both";
     this.currentFile = file;
     this.file = file;
     this.data = await this.store.loadNotesheet(file);
@@ -2061,11 +2337,7 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     container.addClass(`density-${this.data.settings.density || "compact"}`);
     container.style.setProperty("--notesheet-font-size", `${this.data.settings.fontSize}pt`);
     container.style.setProperty("--notesheet-columns", `${this.data.settings.columns}`);
-    const toolbar = new NotesheetToolbar(this.app, this.data, this.activeTab, {
-      onTabChange: (tab) => {
-        this.activeTab = tab;
-        this.updatePageTabVisibility(pagesWrapper);
-      },
+    const toolbar = new NotesheetToolbar(this.data, this.pageView, {
       onSettingChange: async () => {
         container.removeClass("density-compact", "density-normal");
         container.addClass(`density-${this.data.settings.density || "compact"}`);
@@ -2074,33 +2346,29 @@ var NotesheetView = class extends import_obsidian11.ItemView {
         await this.saveData();
         this.renderPages(pagesWrapper);
       },
-      onAddCard: () => {
-        this.promptAddCard();
-      },
-      onOpenPicker: () => {
-        const targetPage = this.activeTab === "back" ? "back" : "front";
-        new BlockPickerModal(this.app, this.blockManager, targetPage, async (newItem, pId) => {
-          await this.addItem(newItem, pId);
-        }).open();
-      },
+      onAddCard: (side) => this.promptAddCard(side),
+      onOpenPicker: (side) => this.openBlockPicker(side),
       onPrintPreview: () => {
         new PrintPreviewModal(this.app, this.data, this).open();
       },
-      onPrint: () => {
-        this.printNotesheet();
+      onPageViewChange: (view) => {
+        this.pageView = view;
+        this.updatePageVisibility(pagesWrapper);
+        pagesWrapper.scrollTop = 0;
       },
       onSyncAll: async () => {
         const changed = await this.syncManager.refreshNotesheetFromSources(this.data);
         if (changed) {
           await this.saveData();
-          new import_obsidian11.Notice("Notesheet: Refreshed all cards from source notes.");
+          new import_obsidian12.Notice("Notesheet: Refreshed all cards from source notes.");
         } else {
-          new import_obsidian11.Notice("Notesheet: All cards are up to date.");
+          new import_obsidian12.Notice("Notesheet: All cards are up to date.");
         }
         await this.render();
       },
       onTitleChange: async (newTitle) => {
         this.data.title = newTitle;
+        pagesWrapper.querySelectorAll(".footer-title").forEach((el) => el.setText(newTitle));
         await this.saveData();
         this.leaf.updateHeader?.();
       },
@@ -2116,6 +2384,7 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     this.renderPages(pagesWrapper);
   }
   renderPages(container) {
+    this.clearCardDrag();
     this.pageObservers.forEach((obs) => obs.disconnect());
     this.pageObservers = [];
     container.empty();
@@ -2123,32 +2392,74 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     for (const page of this.data.pages) {
       this.renderSinglePage(container, page);
     }
-    this.updatePageTabVisibility(container);
+    this.updatePageVisibility(container);
   }
-  updatePageTabVisibility(container) {
-    const root = container || this.contentEl;
-    const pageFront = root.querySelector("#notesheet-page-front");
-    const pageBack = root.querySelector("#notesheet-page-back");
-    if (pageFront) {
-      if (this.activeTab === "back") {
-        pageFront.classList.add("tab-hidden");
-      } else {
-        pageFront.classList.remove("tab-hidden");
-      }
+  updatePageVisibility(container) {
+    for (const page of Array.from(container.querySelectorAll(":scope > .notesheet-page-sheet"))) {
+      page.hidden = this.pageView !== "both" && page.dataset.pageId !== this.pageView;
+      if (!page.hidden) this.updatePageFit(page);
     }
-    if (pageBack) {
-      if (this.activeTab === "front") {
-        pageBack.classList.add("tab-hidden");
-      } else {
-        pageBack.classList.remove("tab-hidden");
+  }
+  clearCardDrag() {
+    this.draggedCard = null;
+    this.dropIndicator?.remove();
+    this.dropIndicator = null;
+  }
+  getCardDropPlacement(columns, x, y, draggedId) {
+    const bounds = columns.map((col) => col.getBoundingClientRect());
+    const distance = (rect) => Math.max(rect.left - x, x - rect.right, 0);
+    const column = bounds.reduce((closest, rect, index) => distance(rect) < distance(bounds[closest]) ? index : closest, 0);
+    const columnBounds = bounds[column];
+    let previousBottom;
+    for (const card of Array.from(columns[column].querySelectorAll(":scope > .notesheet-card"))) {
+      if (card.dataset.itemId === draggedId) continue;
+      const rect = card.getBoundingClientRect();
+      if (y < (rect.top + rect.bottom) / 2) {
+        return {
+          column,
+          columnBounds,
+          beforeId: card.dataset.itemId,
+          markerY: previousBottom === void 0 ? rect.top : (previousBottom + rect.top) / 2
+        };
       }
+      previousBottom = rect.bottom;
     }
-    root.querySelectorAll(".notesheet-page-sheet:not(.tab-hidden)").forEach((page) => this.updatePageFit(page));
+    return { column, columnBounds, beforeId: void 0, markerY: previousBottom ?? columnBounds.top };
+  }
+  moveCard(source, id, target, column, beforeId) {
+    const fromIndex = source.items.findIndex((item2) => item2.id === id);
+    if (fromIndex === -1) return false;
+    const columns = Math.max(1, this.data.settings.columns);
+    const item = source.items[fromIndex];
+    if (source === target && getItemColumn(item, fromIndex, columns) === column) {
+      const nextItem = source.items.find((candidate, index) => index > fromIndex && getItemColumn(candidate, index, columns) === column);
+      if (nextItem?.id === beforeId) return false;
+    }
+    const affectedPages = /* @__PURE__ */ new Set([source, target]);
+    const previousColumns = /* @__PURE__ */ new Map();
+    for (const page of affectedPages) {
+      page.items.forEach((candidate, index) => {
+        if (candidate !== item) previousColumns.set(candidate, getItemColumn(candidate, index, columns));
+      });
+    }
+    item.column = column;
+    source.items.splice(fromIndex, 1);
+    const beforeIndex = target.items.findIndex((candidate) => candidate.id === beforeId);
+    target.items.splice(beforeIndex === -1 ? target.items.length : beforeIndex, 0, item);
+    for (const page of affectedPages) {
+      page.items.forEach((candidate, index) => {
+        const previousColumn = previousColumns.get(candidate);
+        if (previousColumn !== void 0 && previousColumn !== getItemColumn(candidate, index, columns)) {
+          candidate.column = previousColumn;
+        }
+      });
+    }
+    return true;
   }
   renderSinglePage(container, page) {
     const pageSheet = container.createDiv({
       cls: `notesheet-page-sheet paper-${this.data.settings.pageSize} margin-${this.data.settings.margins}`,
-      attr: { id: `notesheet-page-${page.id}` }
+      attr: { id: `notesheet-page-${page.id}`, "data-page-id": page.id }
     });
     const pageHeader = pageSheet.createDiv({ cls: "notesheet-page-header" });
     const headerLeft = pageHeader.createDiv({ cls: "page-header-left" });
@@ -2164,59 +2475,70 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     if (page.items.length === 0) {
       const emptyNotice = columnsGrid.createDiv({ cls: "notesheet-empty-state" });
       const icon = emptyNotice.createSpan();
-      (0, import_obsidian11.setIcon)(icon, "sparkles");
+      (0, import_obsidian12.setIcon)(icon, "sparkles");
       emptyNotice.createEl("h3", { text: `No cards on ${page.name} yet` });
       emptyNotice.createEl("p", {
-        text: 'Right-click any note selection and choose "Add to Notesheet", or click "+ Add Card" above.'
+        text: "Drag a card here or import a block from a note."
       });
       const quickImportBtn = emptyNotice.createEl("button", {
         text: "Import from Note",
         cls: "mod-cta"
       });
-      quickImportBtn.addEventListener("click", () => {
-        new BlockPickerModal(this.app, this.blockManager, page.id, async (newItem, pId) => {
-          await this.addItem(newItem, pId);
-        }).open();
-      });
-      return;
+      quickImportBtn.addEventListener("click", () => this.openBlockPicker(page.id));
     }
     const numCols = Math.max(1, this.data.settings.columns);
     const colContainers = [];
     for (let c = 0; c < numCols; c++) {
       const colEl = columnsGrid.createDiv({ cls: "notesheet-column" });
-      colEl.dataset.colIndex = c.toString();
-      colEl.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        colEl.addClass("drag-target-active");
-      });
-      colEl.addEventListener("dragleave", () => {
-        colEl.removeClass("drag-target-active");
-      });
-      colEl.addEventListener("drop", async (e) => {
-        e.preventDefault();
-        colEl.removeClass("drag-target-active");
-        const draggedItemId = e.dataTransfer?.getData("text/plain");
-        if (draggedItemId) {
-          const itemIdx = page.items.findIndex((it) => it.id === draggedItemId);
-          if (itemIdx !== -1) {
-            const item = page.items[itemIdx];
-            item.column = c;
-            await this.saveData();
-            this.render();
-          }
-        }
-      });
+      colEl.style.gridColumnStart = String(c + 1);
       colContainers.push(colEl);
     }
+    pageSheet.addEventListener("dragover", (e) => {
+      if (!this.draggedCard || !e.dataTransfer?.types.includes(CARD_DRAG_TYPE)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const { columnBounds, markerY } = this.getCardDropPlacement(
+        colContainers,
+        e.clientX,
+        e.clientY,
+        this.draggedCard.id
+      );
+      if (!this.dropIndicator) {
+        this.dropIndicator = pageSheet.createDiv({ cls: "notesheet-drop-indicator" });
+      } else if (this.dropIndicator.parentElement !== pageSheet) {
+        pageSheet.appendChild(this.dropIndicator);
+      }
+      const pageBounds = pageSheet.getBoundingClientRect();
+      this.dropIndicator.style.left = `${(columnBounds.left - pageBounds.left) / pageBounds.width * 100}%`;
+      this.dropIndicator.style.width = `${columnBounds.width / pageBounds.width * 100}%`;
+      this.dropIndicator.style.top = `${(markerY - pageBounds.top) / pageBounds.height * 100}%`;
+    });
+    pageSheet.addEventListener("dragleave", (e) => {
+      if (this.dropIndicator?.parentElement === pageSheet && !pageSheet.contains(e.relatedTarget)) {
+        this.dropIndicator.remove();
+      }
+    });
+    pageSheet.addEventListener("drop", async (e) => {
+      const dragged = this.draggedCard;
+      if (!dragged || e.dataTransfer?.getData(CARD_DRAG_TYPE) !== dragged.id) return;
+      e.preventDefault();
+      const { column, beforeId } = this.getCardDropPlacement(colContainers, e.clientX, e.clientY, dragged.id);
+      this.clearCardDrag();
+      if (this.moveCard(dragged.page, dragged.id, page, column, beforeId)) {
+        this.renderPages(container);
+        await this.saveData();
+      }
+    });
     const cleanTitle = (t) => {
       if (!t) return "";
       return t.replace(/:[a-zA-Z0-9_-]+:\s*/g, "").replace(/^#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/__([^_]+)__/g, "$1").replace(/_([^_]+)_/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/[:\s-]+$/, "").trim().toLowerCase();
     };
     const itemsByCol = Array.from({ length: numCols }, () => []);
     page.items.forEach((item, index) => {
-      const colIndex = item.column !== void 0 && item.column < numCols ? item.column : index % numCols;
-      itemsByCol[colIndex].push(item);
+      itemsByCol[getItemColumn(item, index, numCols)].push(item);
     });
+    const otherSide = page.id === "front" ? "back" : "front";
+    const otherPage = this.data.pages.find((candidate) => candidate.id === otherSide);
     for (let c = 0; c < numCols; c++) {
       const targetCol = colContainers[c];
       const colItems = itemsByCol[c];
@@ -2246,7 +2568,6 @@ var NotesheetView = class extends import_obsidian11.ItemView {
           item,
           this.data.settings,
           this.data.categories,
-          page.id,
           {
             onUpdate: async (updatedItem) => {
               const idx = page.items.findIndex((it) => it.id === updatedItem.id);
@@ -2259,30 +2580,21 @@ var NotesheetView = class extends import_obsidian11.ItemView {
               page.items = page.items.filter((it) => it.id !== deletedItem.id);
               await this.saveData();
               await this.render();
-              new import_obsidian11.Notice(`Removed "${deletedItem.title || "Card"}" from notesheet.`);
-            },
-            onMovePage: async (movedItem, targetPageId) => {
-              page.items = page.items.filter((it) => it.id !== movedItem.id);
-              let targetPage = this.data.pages.find((p) => p.id === targetPageId);
-              if (!targetPage) {
-                targetPage = { id: targetPageId, name: targetPageId === "front" ? "Front (Page 1)" : "Back (Page 2)", items: [] };
-                this.data.pages.push(targetPage);
-              }
-              targetPage.items.push(movedItem);
-              await this.saveData();
-              await this.render();
-              new import_obsidian11.Notice(`Moved to ${targetPage.name}`);
+              new import_obsidian12.Notice(`Removed "${deletedItem.title || "Card"}" from notesheet.`);
             },
             onMoveOrder: async (movedItem, direction) => {
-              const idx = page.items.findIndex((it) => it.id === movedItem.id);
-              if (idx === -1) return;
-              const targetIdx = direction === "up" ? idx - 1 : idx + 1;
-              if (targetIdx >= 0 && targetIdx < page.items.length) {
-                const temp = page.items[targetIdx];
-                page.items[targetIdx] = page.items[idx];
-                page.items[idx] = temp;
+              if (direction === "up" ? r === 0 : r === colItems.length - 1) return;
+              const before = direction === "up" ? colItems[r - 1] : colItems[r + 2];
+              if (this.moveCard(page, movedItem.id, page, c, before?.id)) {
+                this.renderPages(container);
                 await this.saveData();
-                await this.render();
+              }
+            },
+            onMovePage: async (movedItem) => {
+              if (otherPage && this.moveCard(page, movedItem.id, otherPage, c)) {
+                this.renderPages(container);
+                await this.saveData();
+                new import_obsidian12.Notice(`Moved to ${otherPage.name}.`);
               }
             },
             onCategoryChange: async (catItem, categoryId) => {
@@ -2300,6 +2612,10 @@ var NotesheetView = class extends import_obsidian11.ItemView {
           {
             hideCategoryBanner,
             hideCardTitle,
+            otherPageName: otherPage && (otherSide === "front" ? "Front" : "Back"),
+            canMoveUp: r > 0,
+            canMoveDown: r < colItems.length - 1,
+            notesheetFile: this.currentFile,
             startInEditMode: this.initialEditCardId === item.id
           }
         );
@@ -2308,12 +2624,16 @@ var NotesheetView = class extends import_obsidian11.ItemView {
         }
         const cardEl = cardComp.render(targetCol);
         cardEl.addEventListener("dragstart", (e) => {
+          if (e.target !== cardEl || !e.dataTransfer) return;
           if (cardComp.getIsEditing() || this.isAnyCardEditing()) {
             e.preventDefault();
-            return false;
+            return;
           }
-          e.dataTransfer?.setData("text/plain", item.id);
+          this.draggedCard = { page, id: item.id };
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData(CARD_DRAG_TYPE, item.id);
         });
+        cardEl.addEventListener("dragend", () => this.clearCardDrag());
         this.cardComponents.set(item.id, cardComp);
       }
     }
@@ -2349,13 +2669,13 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     const headerEl = pageSheet.querySelector(".notesheet-page-header");
     const footerEl = pageSheet.querySelector(".notesheet-page-footer");
     const statsEl = pageSheet.querySelector(".page-stats");
-    const isA4 = this.data.settings.pageSize === "a4";
-    const paperHeight = isA4 ? 1123 : 1056;
-    const marginPx = this.data.settings.margins === "tight" ? 19.2 : this.data.settings.margins === "normal" ? 48 : 28.8;
+    const paperHeight = this.data.settings.pageSize === "a4" ? 297 * 96 / 25.4 : 11 * 96;
+    const marginPx = this.paperMarginInches * 96;
     const headerH = headerEl ? headerEl.offsetHeight : 0;
     const footerH = footerEl ? footerEl.offsetHeight : 0;
     const headerGap = headerEl ? parseFloat(getComputedStyle(headerEl).marginBottom) || 0 : 0;
-    const availableHeight = paperHeight - marginPx * 2 - headerH - footerH - headerGap - 6;
+    const footerGap = footerEl ? parseFloat(getComputedStyle(footerEl).marginTop) || 0 : 0;
+    const availableHeight = paperHeight - marginPx * 2 - headerH - footerH - headerGap - footerGap - 6;
     const cols = Array.from(grid.querySelectorAll(".notesheet-column"));
     if (cols.length === 0) return;
     const itemCount = cols.reduce((acc, c) => acc + c.querySelectorAll(".notesheet-card").length, 0);
@@ -2383,9 +2703,16 @@ var NotesheetView = class extends import_obsidian11.ItemView {
       }
     }
   }
-  async promptAddCard() {
-    const targetPageId = this.activeTab === "back" ? "back" : "front";
-    const targetPage = this.data.pages.find((p) => p.id === targetPageId) || this.data.pages[0];
+  openBlockPicker(side) {
+    new BlockPickerModal(this.app, this.blockManager, side, async (item, target) => {
+      if (this.pageView !== "both" && (target === "front" || target === "back")) this.pageView = target;
+      await this.addItem(item, target);
+      this.contentEl.querySelector(`[data-item-id="${CSS.escape(item.id)}"]`)?.scrollIntoView({ block: "nearest" });
+    }).open();
+  }
+  async promptAddCard(side) {
+    const targetPage = this.data.pages.find((p) => p.id === side);
+    if (!targetPage) return;
     const newItem = {
       id: "item-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
       sourceFile: "",
@@ -2405,12 +2732,12 @@ var NotesheetView = class extends import_obsidian11.ItemView {
     const pages = [];
     const pageEls = this.contentEl.querySelectorAll(".notesheet-page-sheet");
     pageEls.forEach((pageEl) => {
-      const origGrid = pageEl.querySelector(".notesheet-columns-grid");
       const clone = pageEl.cloneNode(true);
-      clone.classList.remove("tab-hidden");
+      clone.hidden = false;
       clone.classList.remove("is-overflowing");
+      clone.style.setProperty("--notesheet-paper-margin", `${this.paperMarginInches}in`);
       clone.querySelectorAll(
-        'pre button, .copy-code-button, button.copy-code-button, div.copy-code-button, .code-block-action, .copy-code-button-text, .code-block-flair, [aria-label*="copy" i], [title*="copy" i], [class*="copy" i], .notesheet-card-actions, .notesheet-card-drag-handle, .notesheet-card-source-badge, .notesheet-card-category-pill, .notesheet-card-edit-wrapper, .drag-target-active'
+        'pre button, .copy-code-button, button.copy-code-button, div.copy-code-button, .code-block-action, .copy-code-button-text, .code-block-flair, [aria-label*="copy" i], [title*="copy" i], [class*="copy" i], .notesheet-card-actions, .notesheet-card-drag-handle, .notesheet-card-edit-wrapper, .notesheet-drop-indicator'
       ).forEach((el) => {
         if (el.tagName === "BUTTON" || el.classList.contains("copy-code-button") || el.classList.contains("code-block-action") || el.getAttribute("aria-label")?.toLowerCase().includes("copy") || !el.classList.contains("notesheet-card-body")) {
           el.remove();
@@ -2421,44 +2748,41 @@ var NotesheetView = class extends import_obsidian11.ItemView {
           header.remove();
         }
       });
-      const cloneGrid = clone.querySelector(".notesheet-columns-grid");
-      if (origGrid && cloneGrid && origGrid.style.zoom) {
-        cloneGrid.style.zoom = origGrid.style.zoom;
-      }
       pages.push(clone);
     });
     return pages;
   }
-  setupPrintContainer() {
+  preparePrintPage(page, mode) {
+    this.updatePageFit(page);
+    if (mode === "trace") makeTracePrintPage(page);
+  }
+  setupPrintContainer(mode = "standard") {
     this.cleanPrintContainer();
     const printContainer = document.body.createDiv({
-      cls: `print notesheet-print-container density-${this.data.settings.density || "compact"}`
+      cls: `print notesheet-print-container notesheet-print-layout density-${this.data.settings.density || "compact"}`
     });
     printContainer.style.setProperty("--notesheet-font-size", `${this.data.settings.fontSize}pt`);
     printContainer.style.setProperty("--notesheet-columns", `${this.data.settings.columns}`);
-    const marginInches = this.data.settings.margins === "tight" ? "0.2in" : this.data.settings.margins === "normal" ? "0.5in" : "0.3in";
     const dynamicStyle = document.createElement("style");
     dynamicStyle.id = "notesheet-print-dynamic-style";
-    dynamicStyle.textContent = `@page { size: ${this.data.settings.pageSize} portrait; margin: ${marginInches}; }`;
+    dynamicStyle.textContent = `@page { size: ${this.data.settings.pageSize} portrait; margin: ${this.paperMarginInches}in; }`;
     document.head.appendChild(dynamicStyle);
     const pages = this.createPrintPageElements();
-    printContainer.addClass("notesheet-preview-container");
-    printContainer.style.cssText += "; display: block !important; position: fixed; left: -100000px; visibility: hidden;";
+    printContainer.classList.add("notesheet-print-measuring");
     pages.forEach((pageEl) => {
       printContainer.appendChild(pageEl);
-      this.updatePageFit(pageEl);
+      this.preparePrintPage(pageEl, mode);
     });
-    printContainer.removeClass("notesheet-preview-container");
-    ["display", "position", "left", "visibility"].forEach((prop) => printContainer.style.removeProperty(prop));
+    printContainer.classList.remove("notesheet-print-measuring");
     return printContainer;
   }
   cleanPrintContainer() {
-    document.querySelectorAll(".notesheet-print-container").forEach((el) => el.remove());
+    document.body.querySelector(":scope > .notesheet-print-container")?.remove();
     document.getElementById("notesheet-print-dynamic-style")?.remove();
   }
-  printNotesheet() {
-    new import_obsidian11.Notice("Notesheet: Preparing 2-page print & PDF export...");
-    this.setupPrintContainer();
+  printNotesheet(mode = "standard") {
+    new import_obsidian12.Notice(mode === "trace" ? "Notesheet: Preparing Trace Print\u2026" : "Notesheet: Preparing 2-page print & PDF export\u2026");
+    this.setupPrintContainer(mode);
     setTimeout(() => {
       let cleaned = false;
       const doCleanup = () => {
@@ -2475,8 +2799,8 @@ var NotesheetView = class extends import_obsidian11.ItemView {
 };
 
 // src/settings/SettingsTab.ts
-var import_obsidian12 = require("obsidian");
-var NotesheetSettingTab = class extends import_obsidian12.PluginSettingTab {
+var import_obsidian13 = require("obsidian");
+var NotesheetSettingTab = class extends import_obsidian13.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -2485,7 +2809,7 @@ var NotesheetSettingTab = class extends import_obsidian12.PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.createEl("h2", { text: "Notesheet Plugin Settings" });
-    new import_obsidian12.Setting(containerEl).setName("Active / Default Notesheet").setDesc("When adding blocks from notes via commands or context menu, add to this notesheet").addDropdown((dropdown) => {
+    new import_obsidian13.Setting(containerEl).setName("Active / Default Notesheet").setDesc("When adding blocks from notes via commands or context menu, add to this notesheet").addDropdown((dropdown) => {
       const sheets = this.plugin.store.getAllNotesheets();
       dropdown.addOption("", "-- Select active notesheet --");
       for (const sheet of sheets) {
@@ -2497,7 +2821,7 @@ var NotesheetSettingTab = class extends import_obsidian12.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian12.Setting(containerEl).setName("Default Columns").setDesc("Number of columns for new notesheets (2 or 3 is standard for exam cheat sheets)").addDropdown((dd) => {
+    new import_obsidian13.Setting(containerEl).setName("Default Columns").setDesc("Number of columns for new notesheets (2 or 3 is standard for exam cheat sheets)").addDropdown((dd) => {
       dd.addOption("1", "1 Column");
       dd.addOption("2", "2 Columns");
       dd.addOption("3", "3 Columns");
@@ -2508,13 +2832,13 @@ var NotesheetSettingTab = class extends import_obsidian12.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian12.Setting(containerEl).setName("Default Font Size").setDesc("Base font size for notesheet cards in points (pt)").addSlider((slider) => {
+    new import_obsidian13.Setting(containerEl).setName("Default Font Size").setDesc("Base font size for notesheet cards in points (pt)").addSlider((slider) => {
       slider.setLimits(6, 12, 0.5).setValue(this.plugin.settings.defaultFontSize).setDynamicTooltip().onChange(async (val) => {
         this.plugin.settings.defaultFontSize = val;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian12.Setting(containerEl).setName("Default Paper Size").setDesc("Standard paper dimension for print & PDF layout").addDropdown((dd) => {
+    new import_obsidian13.Setting(containerEl).setName("Default Paper Size").setDesc("Standard paper dimension for print & PDF layout").addDropdown((dd) => {
       dd.addOption("letter", 'US Letter (8.5" x 11")');
       dd.addOption("a4", "A4 (210 x 297 mm)");
       dd.setValue(this.plugin.settings.defaultPageSize);
@@ -2523,7 +2847,7 @@ var NotesheetSettingTab = class extends import_obsidian12.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian12.Setting(containerEl).setName("Default Margins").setDesc("Margins for notesheet pages").addDropdown((dd) => {
+    new import_obsidian13.Setting(containerEl).setName("Default Margins").setDesc("Margins for notesheet pages").addDropdown((dd) => {
       dd.addOption("tight", "Tight (0.2in / 5mm)");
       dd.addOption("compact", "Compact (0.3in / 7.5mm)");
       dd.addOption("normal", "Normal (0.5in / 12.7mm)");
@@ -2533,7 +2857,7 @@ var NotesheetSettingTab = class extends import_obsidian12.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian12.Setting(containerEl).setName("Default Density").setDesc("Compact spacing optimizes card and code block density for exam cheat sheets").addDropdown((dd) => {
+    new import_obsidian13.Setting(containerEl).setName("Default Density").setDesc("Compact spacing optimizes card and code block density for exam cheat sheets").addDropdown((dd) => {
       dd.addOption("compact", "Compact (Cheat Sheet)");
       dd.addOption("normal", "Normal (Spacious)");
       dd.setValue(this.plugin.settings.defaultDensity || "compact");
@@ -2542,19 +2866,19 @@ var NotesheetSettingTab = class extends import_obsidian12.PluginSettingTab {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian12.Setting(containerEl).setName("Default Auto-Fit to Page").setDesc("Automatically scale cards proportionally so each sheet fits on exactly 1 printed page without spilling").addToggle((toggle) => {
+    new import_obsidian13.Setting(containerEl).setName("Default Auto-Fit to Page").setDesc("Automatically scale cards proportionally so each sheet fits on exactly 1 printed page without spilling").addToggle((toggle) => {
       toggle.setValue(this.plugin.settings.defaultAutoFitPage !== false).onChange(async (val) => {
         this.plugin.settings.defaultAutoFitPage = val;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian12.Setting(containerEl).setName("Default Card Background").setDesc("Enable subtle grey card background on new notesheets").addToggle((toggle) => {
+    new import_obsidian13.Setting(containerEl).setName("Default Card Background").setDesc("Enable subtle grey card background on new notesheets").addToggle((toggle) => {
       toggle.setValue(Boolean(this.plugin.settings.defaultCardBackground)).onChange(async (val) => {
         this.plugin.settings.defaultCardBackground = val;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian12.Setting(containerEl).setName("Notesheet Folder").setDesc("Folder in vault to store newly created notesheet files (leave empty for vault root)").addText((text) => {
+    new import_obsidian13.Setting(containerEl).setName("Notesheet Folder").setDesc("Folder in vault to store newly created notesheet files (leave empty for vault root)").addText((text) => {
       text.setPlaceholder("e.g. Exams or Notesheets").setValue(this.plugin.settings.defaultFolder).onChange(async (val) => {
         this.plugin.settings.defaultFolder = val.trim();
         await this.plugin.saveSettings();
@@ -2564,7 +2888,7 @@ var NotesheetSettingTab = class extends import_obsidian12.PluginSettingTab {
 };
 
 // src/utils/monkeyPatch.ts
-var import_obsidian13 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 function around(obj, factories) {
   const removers = [];
   for (const key of Object.keys(factories)) {
@@ -2585,10 +2909,10 @@ function around(obj, factories) {
   };
 }
 function patchWorkspaceLeafOpenFile(plugin) {
-  return around(import_obsidian13.WorkspaceLeaf.prototype, {
+  return around(import_obsidian14.WorkspaceLeaf.prototype, {
     openFile(oldOpenFile) {
       return async function(file, openState) {
-        if (file instanceof import_obsidian13.TFile && plugin.store.isNotesheetFile(file)) {
+        if (file instanceof import_obsidian14.TFile && plugin.store.isNotesheetFile(file)) {
           delete this._notesheetViewMode;
           if (this.view instanceof NotesheetView && this.view.getNotesheetFile()?.path === file.path) {
             plugin.app.workspace.revealLeaf(this);
@@ -2613,14 +2937,14 @@ function patchWorkspaceLeafOpenFile(plugin) {
 }
 
 // src/view/FileExplorerDecorator.ts
-var import_obsidian14 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 var FileExplorerDecorator = class {
   constructor(app, store) {
     this.observer = null;
     this.isUnloaded = false;
     this.app = app;
     this.store = store;
-    this.debouncedUpdate = (0, import_obsidian14.debounce)(this.update.bind(this), 50, true);
+    this.debouncedUpdate = (0, import_obsidian15.debounce)(this.update.bind(this), 50, true);
   }
   init() {
     this.update();
@@ -2652,7 +2976,7 @@ var FileExplorerDecorator = class {
         const path = selfEl.dataset.path || selfEl.getAttribute("data-path");
         if (!path) return;
         const file = this.app.vault.getAbstractFileByPath(path);
-        if (file instanceof import_obsidian14.TFile && this.store.isNotesheetFile(file)) {
+        if (file instanceof import_obsidian15.TFile && this.store.isNotesheetFile(file)) {
           this.decorateFileExplorerItem(selfEl, file);
         }
       });
@@ -2739,7 +3063,7 @@ var FileExplorerDecorator = class {
 };
 
 // src/main.ts
-var NotesheetPlugin = class extends import_obsidian15.Plugin {
+var NotesheetPlugin = class extends import_obsidian16.Plugin {
   async onload() {
     console.log("Loading Notesheet plugin...");
     await this.loadSettings();
@@ -2757,7 +3081,7 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
     this.register(patchWorkspaceLeafOpenFile(this));
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
-        if (file instanceof import_obsidian15.TFile) {
+        if (file instanceof import_obsidian16.TFile) {
           this.syncManager.onFileModified(file);
         }
       })
@@ -2769,7 +3093,7 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("rename", async (file, oldPath) => {
-        if (file instanceof import_obsidian15.TFile) {
+        if (file instanceof import_obsidian16.TFile) {
           if (this.settings.activeNotesheetPath === oldPath) {
             this.settings.activeNotesheetPath = file.path;
             await this.saveSettings();
@@ -2787,7 +3111,7 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("delete", async (file) => {
-        if (file instanceof import_obsidian15.TFile) {
+        if (file instanceof import_obsidian16.TFile) {
           if (this.settings.activeNotesheetPath === file.path) {
             this.settings.activeNotesheetPath = "";
             await this.saveSettings();
@@ -2803,11 +3127,11 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
     );
     this.registerEvent(
       this.app.workspace.on("file-open", async (file) => {
-        if (!file || !(file instanceof import_obsidian15.TFile)) return;
+        if (!file || !(file instanceof import_obsidian16.TFile)) return;
         if (this.store.isNotesheetFile(file)) {
           this.settings.activeNotesheetPath = file.path;
           await this.saveSettings();
-          const activeLeaf = this.app.workspace.getActiveViewOfType(import_obsidian15.MarkdownView)?.leaf;
+          const activeLeaf = this.app.workspace.getActiveViewOfType(import_obsidian16.MarkdownView)?.leaf;
           if (activeLeaf && activeLeaf._notesheetViewMode !== "markdown") {
             await activeLeaf.setViewState({
               type: NOTESHEET_VIEW_TYPE,
@@ -2820,12 +3144,12 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
     );
     this.app.workspace.onLayoutReady(() => {
       this.app.workspace.iterateAllLeaves((leaf) => {
-        if (leaf.view instanceof import_obsidian15.MarkdownView && leaf.view.file && this.store.isNotesheetFile(leaf.view.file) && leaf._notesheetViewMode !== "markdown") {
+        if (leaf.view instanceof import_obsidian16.MarkdownView && leaf.view.file && this.store.isNotesheetFile(leaf.view.file) && leaf._notesheetViewMode !== "markdown") {
           const file = leaf.view.file;
           leaf.setViewState({
             type: NOTESHEET_VIEW_TYPE,
             state: { file: file.path },
-            active: leaf === this.app.workspace.getActiveViewOfType(import_obsidian15.MarkdownView)?.leaf
+            active: leaf === this.app.workspace.getActiveViewOfType(import_obsidian16.MarkdownView)?.leaf
           });
         }
       });
@@ -2863,7 +3187,7 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
     );
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file, source, leaf) => {
-        if (file instanceof import_obsidian15.TFile && this.store.isNotesheetFile(file)) {
+        if (file instanceof import_obsidian16.TFile && this.store.isNotesheetFile(file)) {
           menu.addItem((item) => {
             item.setTitle("Open in Notesheet View").setIcon("file-spreadsheet").onClick(async () => {
               await this.openNotesheetFile(file);
@@ -2901,7 +3225,7 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
       id: "toggle-notesheet-view",
       name: "Toggle between Notesheet and Markdown view",
       checkCallback: (checking) => {
-        const activeLeaf = this.app.workspace.getActiveViewOfType(NotesheetView)?.leaf || this.app.workspace.getActiveViewOfType(import_obsidian15.MarkdownView)?.leaf;
+        const activeLeaf = this.app.workspace.getActiveViewOfType(NotesheetView)?.leaf || this.app.workspace.getActiveViewOfType(import_obsidian16.MarkdownView)?.leaf;
         if (!activeLeaf) return false;
         const currentFile = activeLeaf.view?.file || activeLeaf.view?.getNotesheetFile?.();
         if (!currentFile || !this.store.isNotesheetFile(currentFile)) return false;
@@ -2972,7 +3296,7 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
   async handleAddToNotesheet(editor, view, targetPageId) {
     const file = view.file;
     if (!file) {
-      new import_obsidian15.Notice("No active note to add from.");
+      new import_obsidian16.Notice("No active note to add from.");
       return;
     }
     const extraction = this.blockManager.extractOrAttachBlockId(editor, file);
@@ -3007,7 +3331,7 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
         await v.setFile(sheetFile);
       }
     }
-    new import_obsidian15.Notice(
+    new import_obsidian16.Notice(
       `Notesheet: Added "${newItem.title}" to ${targetPageId === "front" ? "Page 1 (Front)" : "Page 2 (Back)"} of "${sheetFile.basename}".`
     );
   }
@@ -3043,7 +3367,7 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
   async resolveTargetNotesheetFile() {
     if (this.settings.activeNotesheetPath) {
       const activeFile = this.app.vault.getAbstractFileByPath(this.settings.activeNotesheetPath);
-      if (activeFile instanceof import_obsidian15.TFile) {
+      if (activeFile instanceof import_obsidian16.TFile) {
         return activeFile;
       }
     }
@@ -3072,13 +3396,13 @@ var NotesheetPlugin = class extends import_obsidian15.Plugin {
         this.settings.activeNotesheetPath = file.path;
         await this.saveSettings();
         await this.openNotesheetFile(file);
-        new import_obsidian15.Notice(`Created exam notesheet: "${file.basename}"`);
+        new import_obsidian16.Notice(`Created exam notesheet: "${file.basename}"`);
         resolve(file);
       }).open();
     });
   }
 };
-var SelectNotesheetModal = class extends import_obsidian15.Modal {
+var SelectNotesheetModal = class extends import_obsidian16.Modal {
   constructor(app, files, onSelect) {
     super(app);
     this.selected = false;
@@ -3107,7 +3431,7 @@ var SelectNotesheetModal = class extends import_obsidian15.Modal {
     }
   }
 };
-var CreateNotesheetModal = class extends import_obsidian15.Modal {
+var CreateNotesheetModal = class extends import_obsidian16.Modal {
   constructor(app, defaultFolder, onSubmit) {
     super(app);
     this.folder = defaultFolder;
@@ -3118,19 +3442,19 @@ var CreateNotesheetModal = class extends import_obsidian15.Modal {
     contentEl.empty();
     contentEl.createEl("h3", { text: "Create Exam Notesheet" });
     let title = "Final Exam Cheat Sheet";
-    new import_obsidian15.Setting(contentEl).setName("Notesheet Title").setDesc("e.g. Physics 240 Midterm, Calculus II Exam").addText((text) => {
+    new import_obsidian16.Setting(contentEl).setName("Notesheet Title").setDesc("e.g. Physics 240 Midterm, Calculus II Exam").addText((text) => {
       text.setValue(title);
       text.onChange((val) => {
         title = val.trim();
       });
     });
-    new import_obsidian15.Setting(contentEl).setName("Save Folder").setDesc("Folder in vault to store this notesheet").addText((text) => {
+    new import_obsidian16.Setting(contentEl).setName("Save Folder").setDesc("Folder in vault to store this notesheet").addText((text) => {
       text.setValue(this.folder);
       text.onChange((val) => {
         this.folder = val.trim();
       });
     });
-    new import_obsidian15.Setting(contentEl).addButton((btn) => {
+    new import_obsidian16.Setting(contentEl).addButton((btn) => {
       btn.setButtonText("Create Notesheet").setCta().onClick(() => {
         if (!title) title = "Exam Notesheet";
         this.onSubmit(title, this.folder);

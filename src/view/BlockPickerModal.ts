@@ -156,7 +156,7 @@ export class BlockPickerModal extends Modal {
       snippetEl.setText(blk.content.length > 200 ? blk.content.substring(0, 197) + '...' : blk.content);
 
       const addBtn = cardEl.createEl('button', {
-        text: `+ Add to ${this.targetPageId === 'front' ? 'Front' : 'Back'}`,
+        text: 'Add linked block',
         cls: 'mod-cta'
       });
 

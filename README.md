@@ -6,16 +6,16 @@ An exam notesheet and cheat sheet organizer for [Obsidian](https://obsidian.md).
 
 ## ✨ Features
 
-- **2 Pages by Default (Front & Back)**: Designed specifically for exams that allow "one sheet of paper, front and back". Easily switch between Page 1 (Front), Page 2 (Back), or Dual View.
+- **Front and Back Pages** are shown together so you can drag cards directly between them.
 - **Color-Coded Categories**:
   - Assign categories (e.g. *Formulas*, *Definitions*, *Theorems*, *Examples*, *Constants*, or custom ones) to any card.
-  - Changes the card's accent color (top border stripe and color badges) for instant visual scanning.
-  - **Category Titles Toggle**: Show or hide category titles on the sheet with a single click in the toolbar (hide to maximize cramming density, show for clear organization).
-  - Built-in Category Manager modal to create custom categories, rename, and pick colors.
+  - Set a category from a card's **More** menu. Its color appears on the card border.
+  - Use **Layout → Category titles** to show or hide category headings.
+  - Use **More → Manage categories** to create, rename, and color categories.
 - **Select Blocks from Any Note**:
   - Right-click any selection or block in an open note: choose **"Notesheet: Add to Front (Page 1)"** or **"Notesheet: Add to Back (Page 2)"**.
   - Use the Command Palette: `Notesheet: Add selected block to Notesheet (Front / Page 1)`.
-  - Use the built-in **"📥 Import Block"** browser inside the Notesheet view to preview and pull blocks from notes without leaving your sheet.
+  - Use **Add → Import from note** to preview and pull linked blocks from your vault.
 - **Seamless Two-Way Live Sync**:
   - **Edit in your note ➡️ Notesheet updates**: When you modify a block in your class notes, the notesheet card updates in real-time.
   - **Edit on the notesheet ➡️ Note updates**: Click the pencil icon on any card on the cheat sheet, edit the content, and save. It automatically updates the source note file in your vault!
@@ -25,7 +25,7 @@ An exam notesheet and cheat sheet organizer for [Obsidian](https://obsidian.md).
   - Multi-column density: 2, 3, or 4 columns to cram maximum formulas cleanly.
   - Typography controls: Adjustable font size (6.5pt to 12pt) and margins (Tight, Compact, Normal) for high-density cheat sheets.
   - Full LaTeX math rendering ($...$ and $$...$$), tables, callouts, lists, and syntax-highlighted code blocks.
-  - One-click **Print / PDF** button that opens a clean print layout stripped of all UI chrome, scrollbars, and sidebars.
+  - **Print / PDF** previews both pages with the current paper and layout settings.
 
 ---
 
@@ -44,21 +44,21 @@ There are two easy ways to populate your notesheet:
   3. Right-click and choose **"Notesheet: Add to Front (Page 1)"** or **"Notesheet: Add to Back (Page 2)"**.
   4. The block is immediately linked with a unique `^block-id` and placed on your cheat sheet.
 - **Pull from Sheet**:
-  1. Click **"📥 Import Block"** in the Notesheet toolbar.
-  2. Choose a note to browse extracted formulas and sections.
-  3. Click **"+ Add to Front"** or **"+ Add to Back"**.
+  1. Open **Add** and choose **Front** or **Back**.
+  2. Choose **New card** to write a standalone card, or **Import from note** to browse your vault.
+  3. For a linked import, choose a note and click **Add linked block** beside the block.
 
 ### 3. Two-Way Sync in Action
 - **Card to Note**: Click the pencil icon on any card on the notesheet to edit formulas or shorten text. When you hit **Save & Sync** (or press `Cmd/Ctrl + Enter`), the source note in your vault is updated automatically.
 - **Note to Card**: If you refine your class notes during lecture, the changes sync directly to the notesheet cards without having to re-import anything.
-- **Jump to Note**: Click the source badge pill on any card header (e.g. `📄 PHYS240`) to open that note and jump to the block.
+- **Jump to Note**: Use the card's **More → Open source note** action.
+- **Refresh**: Use the sheet's **More → Refresh from source notes** to check all linked cards.
+- **Insert**: The card editor's **Insert** menu adds icons to either field and images from the vault or your device. You can also paste an image into the content field.
 
 ### 4. Customizing Exam Density & Layout
-- **Page Tabs**: Toggle between **Page 1: Front**, **Page 2: Back**, or **Dual View**.
-- **Columns**: Select **2 cols**, **3 cols**, or **4 cols** to organize your formulas.
-- **Font Size**: Use the font size selector (e.g. **7.5 pt** or **8 pt**) to maximize space.
-- **Borders**: Toggle card borders on or off.
-- **Reordering**: Drag and drop cards between columns or use the `↑` / `↓` / `→ Back` buttons.
+- **Layout** contains paper, margins, columns, Fit Page, font size, density, borders, background, and title settings.
+- **More → Show pages** focuses on **Front** or **Back**. Choose **Both** to show both pages and drag between them.
+- Drag within a column, across columns, or onto the other page. The insertion line shows where the card will land. The card's **More** menu also offers **Move up**, **Move down**, and a move to the other page.
 
 ### 5. Printing for the Exam
 1. Click the **Print / PDF** button on the toolbar.
@@ -66,7 +66,8 @@ There are two easy ways to populate your notesheet:
    - Page 1 printing the **Front** page.
    - Page 2 printing the **Back** page.
    - Exact paper size (US Letter or A4) with tight margins.
-3. Select your printer or choose "Save as PDF".
+3. For a handwritten sheet, turn on **Trace Print** in the preview. Both sides keep the card outlines and category colors, with blank headings and dotted writing guides.
+4. Click **Print / Save PDF**. Choose your printer or save a PDF from the system print dialog. The Obsidian command palette also offers **Print / Export to PDF (2 Pages)** for direct printing.
 
 ---
 

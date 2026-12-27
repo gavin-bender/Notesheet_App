@@ -33,170 +33,196 @@
    ======================================================== */
 
 .notesheet-toolbar {
-  display: flex;
-  flex-direction: column;
-  background-color: var(--background-primary);
-  border-bottom: 1px solid var(--notesheet-border-color);
-  padding: 8px 16px;
-  gap: 8px;
-  flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
-}
-
-.notesheet-toolbar-row {
+  position: relative;
+  z-index: 12;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: 6px 12px;
+  flex-shrink: 0;
+  background-color: var(--background-primary);
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding: 8px 12px;
 }
 
-.notesheet-title-container {
-  display: flex;
-  align-items: center;
-}
-
-.notesheet-title-input {
-  font-size: 16px;
+.notesheet-toolbar .notesheet-title-input {
+  flex: 1 1 10rem;
+  min-width: 0;
+  max-width: 22rem;
+  font-size: 15px;
   font-weight: 700;
   border: 1px solid transparent;
   background: transparent;
-  border-radius: 4px;
-  padding: 4px 8px;
+  box-shadow: none;
+  border-radius: 5px;
+  padding: 4px 6px;
   color: var(--text-normal);
-  transition: all 0.2s ease;
 }
 
-.notesheet-title-input:hover,
-.notesheet-title-input:focus {
+.notesheet-toolbar .notesheet-title-input:hover,
+.notesheet-toolbar .notesheet-title-input:focus {
   background: var(--background-modifier-form-field);
   border-color: var(--interactive-accent);
 }
 
-/* Navigation Tabs */
-.notesheet-nav-tabs {
-  display: flex;
-  background: var(--background-secondary);
-  padding: 3px;
-  border-radius: 8px;
-  gap: 4px;
-}
-
-.notesheet-tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.notesheet-tab-btn:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
-}
-
-.notesheet-tab-btn.active {
-  background: var(--background-primary);
-  color: var(--interactive-accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
-}
-
-.tab-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
-/* Actions */
 .notesheet-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
 }
 
 .notesheet-btn-toolbar {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  min-height: 28px;
   font-size: 12px;
   font-weight: 500;
-  padding: 5px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--notesheet-border-color);
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
   color: var(--text-normal);
+  box-shadow: none;
+  white-space: nowrap;
   cursor: pointer;
-  transition: all 0.15s ease;
 }
 
 .notesheet-btn-toolbar:hover {
   background: var(--background-modifier-hover);
 }
 
-.notesheet-btn-toolbar.print-btn {
-  background-color: var(--interactive-accent);
+.notesheet-btn-toolbar:is(.notesheet-add-button, .print-btn) {
+  background: var(--interactive-accent);
   color: var(--text-on-accent);
   border-color: var(--interactive-accent);
   font-weight: 600;
 }
 
-.notesheet-btn-toolbar.print-btn:hover {
-  filter: brightness(1.1);
+.notesheet-btn-toolbar:is(.notesheet-add-button, .print-btn):hover {
+  background: var(--interactive-accent-hover, var(--interactive-accent));
 }
 
-/* Formatting Row */
-.formatting-row {
-  font-size: 11px;
-  color: var(--text-muted);
-  border-top: 1px dashed var(--notesheet-border-color);
-  padding-top: 6px;
+.notesheet-btn-toolbar svg,
+.notesheet-panel-action svg {
+  width: 14px;
+  height: 14px;
+}
+
+.notesheet-toolbar-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline-end: 12px;
+  width: min(240px, calc(100% - 24px));
+  max-height: min(60vh, 28rem);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.notesheet-toolbar-panel[hidden],
+.notesheet-toolbar-panel [hidden],
+.notesheet-pages-wrapper > .notesheet-page-sheet[hidden] {
+  display: none;
+}
+
+.notesheet-panel-action {
   display: flex;
   align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  justify-content: flex-start;
+  padding: 5px 8px;
+  border: 0;
+  box-shadow: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-normal);
+  font-size: 12px;
+  text-align: start;
 }
 
-.toolbar-group {
+.notesheet-panel-action:hover {
+  background: var(--background-modifier-hover);
+}
+
+.notesheet-panel-action > span:first-child {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.notesheet-panel-field,
+.notesheet-panel-checkbox {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.group-label {
-  font-weight: 600;
+.notesheet-toolbar-panel > .notesheet-panel-field {
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  margin-bottom: 3px;
+}
+
+.notesheet-more-panel > .notesheet-panel-field {
+  border-top: 1px solid var(--background-modifier-border);
+  border-bottom: 0;
+  margin: 3px 0 0;
+}
+
+.notesheet-layout-panel {
+  width: min(320px, calc(100% - 24px));
+  padding: 9px 12px;
+}
+
+.notesheet-layout-panel fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  border: 0;
+  padding: 5px 0 3px;
+  margin: 0;
+  min-width: 0;
+}
+
+.notesheet-layout-panel fieldset + fieldset {
+  margin-top: 9px;
+}
+
+.notesheet-layout-panel legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+.notesheet-layout-panel .notesheet-panel-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.notesheet-layout-panel fieldset:first-child .notesheet-panel-checkbox {
+  grid-column: 1 / -1;
 }
 
 .notesheet-select {
+  min-width: 0;
   font-size: 11px;
-  padding: 2px 6px;
+  padding: 3px 6px;
   border-radius: 4px;
-  border: 1px solid var(--notesheet-border-color);
+  border: 1px solid var(--background-modifier-border);
   background: var(--background-secondary);
   color: var(--text-normal);
-}
-
-.notesheet-checkbox {
-  cursor: pointer;
-}
-
-.checkbox-label {
-  cursor: pointer;
-  font-weight: 500;
-  color: var(--text-normal);
-}
-
-.rotating svg {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  100% { transform: rotate(360deg); }
 }
 
 /* ========================================================
@@ -373,21 +399,26 @@
 }
 
 .notesheet-column {
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-height: 100px;
   padding: 0;
   border-radius: 4px;
-  transition: background-color 0.15s ease;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
 }
 
-.notesheet-column.drag-target-active {
-  background-color: var(--background-modifier-hover);
-  border: 1px dashed var(--interactive-accent);
+.notesheet-drop-indicator {
+  position: absolute;
+  height: 3px;
+  border-radius: 2px;
+  background-color: var(--interactive-accent);
+  pointer-events: none;
+  transform: translateY(-50%);
+  z-index: 11;
 }
 
 /* ========================================================
@@ -526,9 +557,8 @@
   padding: 0.5px 3px;
 }
 
-.density-compact .notesheet-card-body .math,
 .density-compact .notesheet-card-body .math-block {
-  margin: 1px 0;
+  margin-block: 1px;
 }
 
 .density-compact .notesheet-category-banner {
@@ -629,12 +659,6 @@
   box-sizing: border-box;
 }
 
-.category-color-dot.unassigned {
-  border: 1.5px dashed var(--text-faint);
-  background: transparent;
-  opacity: 0.5;
-}
-
 .category-banner-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -657,29 +681,26 @@
   line-height: 1.25;
 }
 
-/* When card has no visible title: overlay header controls on hover so zero vertical space is wasted */
-.notesheet-card.has-no-title .notesheet-card-header {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  border-bottom: none;
-  padding: 0;
-  margin: 0;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-  z-index: 5;
-  background: var(--notesheet-card-bg, var(--background-primary));
-  border-radius: 3px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
-  width: auto;
-}
+/* Keep titleless card actions accessible without taking up paper space on desktop. */
+@media (hover: hover) and (pointer: fine) {
+  .notesheet-card.has-no-title .notesheet-card-header {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    border-bottom: 0 !important;
+    padding: 0 2px;
+    margin: 0;
+    opacity: 0;
+    z-index: 5;
+    background: var(--notesheet-card-bg, var(--background-primary));
+    border-radius: 3px;
+    box-shadow: var(--shadow-s);
+    width: auto;
+  }
 
-.notesheet-card.has-no-title:hover .notesheet-card-header {
-  opacity: 1;
-}
-
-.notesheet-card.has-no-title .notesheet-card-header-left {
-  display: none;
+  .notesheet-card.has-no-title:is(:hover, :focus-within) .notesheet-card-header {
+    opacity: 1;
+  }
 }
 
 .notesheet-card-header-left {
@@ -702,30 +723,6 @@
 .notesheet-card-drag-handle svg {
   width: 11px;
   height: 11px;
-}
-
-/* Category Quick Dot */
-.notesheet-card-category-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1px 2px;
-  border-radius: 50%;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  user-select: none;
-  transition: transform 0.15s ease, opacity 0.15s ease;
-  flex-shrink: 0;
-}
-
-.notesheet-card-category-pill:hover {
-  transform: scale(1.35);
-}
-
-.notesheet-card-category-pill:hover .category-color-dot.unassigned {
-  border-color: var(--text-muted);
-  opacity: 1;
 }
 
 .notesheet-card-title {
@@ -767,37 +764,6 @@
   line-height: 1;
 }
 
-.notesheet-card-source-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 8.5px;
-  color: var(--interactive-accent);
-  background: var(--background-secondary);
-  border: 1px solid var(--notesheet-border-color);
-  padding: 1px 4px;
-  border-radius: 3px;
-  cursor: pointer;
-  text-decoration: none;
-  flex-shrink: 1;
-  min-width: 0;
-  max-width: 100px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.notesheet-card-source-badge svg {
-  width: 9px;
-  height: 9px;
-  flex-shrink: 0;
-}
-
-.notesheet-card-source-badge:hover {
-  background: var(--background-modifier-hover);
-  text-decoration: underline;
-}
-
 .notesheet-card-actions {
   display: flex;
   align-items: center;
@@ -834,6 +800,29 @@
 .notesheet-btn-icon svg {
   width: 10px;
   height: 10px;
+}
+
+.notesheet-card-actions .notesheet-btn-icon {
+  min-width: 20px;
+  height: 18px;
+  box-shadow: none;
+}
+
+.notesheet-card-actions .notesheet-btn-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (pointer: coarse) {
+  .notesheet-toolbar-actions .notesheet-btn-toolbar,
+  .notesheet-panel-action {
+    min-height: 36px;
+  }
+
+  .notesheet-card-actions .notesheet-btn-icon {
+    min-width: 27px;
+    height: 26px;
+  }
 }
 
 /* Hide copy buttons and code block actions everywhere in notesheet view */
@@ -998,6 +987,11 @@
   line-height: 1.25;
 }
 
+.notesheet-card-body img {
+  max-width: 100%;
+  object-fit: contain;
+}
+
 .notesheet-card-body h1,
 .notesheet-card-body h2,
 .notesheet-card-body h3,
@@ -1036,14 +1030,20 @@
   padding: 1px 4px;
 }
 
-/* KaTeX Math Formatting in Dense Cheat Sheets */
+/* MathJax display equations reserve their own row in every card layout. */
 .notesheet-card-body .math {
   font-size: 1em;
 }
 
 .notesheet-card-body .math-block {
-  margin: 2px 0 !important;
-  padding: 1px 0 !important;
+  display: block;
+  margin-block: 2px;
+  padding-block: 1px;
+}
+
+.notesheet-card-body .math-block > mjx-container[display="true"] {
+  margin: 0;
+  text-align: left;
 }
 
 .notesheet-card-body blockquote {
@@ -1065,12 +1065,14 @@
 
 .notesheet-card-inputs-row {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: center;
 }
 
 .notesheet-card-title-input {
-  flex: 1;
+  flex: 1 1 8em;
+  min-width: 0;
   font-size: 11px;
   font-weight: 600;
   padding: 3px 6px;
@@ -1079,6 +1081,10 @@
 }
 
 .notesheet-sync-notice {
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  box-shadow: none;
   font-size: 10px;
   color: var(--interactive-accent);
   display: inline-flex;
@@ -1109,34 +1115,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 1px 0;
   margin-top: 2px;
 }
 
-.notesheet-icon-picker-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  padding: 2px 7px;
-  height: 22px;
-  border-radius: 3px;
-  background: var(--background-modifier-form-field);
-  border: 1px solid var(--notesheet-border-color);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
+.notesheet-insert-button {
+  min-height: 24px;
+  font-size: 11px;
 }
 
-.notesheet-icon-picker-btn:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-  border-color: var(--interactive-accent);
-}
-
-.notesheet-icon-picker-btn svg {
+.notesheet-insert-button svg {
   width: 12px;
   height: 12px;
 }
@@ -1183,6 +1173,7 @@
 
 .notesheet-card-edit-buttons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
 }
@@ -1269,6 +1260,7 @@
 
 /* Empty State */
 .notesheet-empty-state {
+  grid-row: 1;
   grid-column: 1 / -1;
   padding: 40px 20px;
   text-align: center;
@@ -1362,9 +1354,11 @@
   display: none;
 }
 
-/* Screen Tab Visibility */
-.notesheet-page-sheet.tab-hidden {
-  display: none !important;
+.notesheet-print-container.notesheet-print-measuring {
+  display: block !important;
+  position: fixed;
+  left: -100000px;
+  visibility: hidden;
 }
 
 /* ========================================================
@@ -1432,6 +1426,7 @@
 
 .notesheet-preview-modal-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   padding: 8px 16px;
@@ -1468,9 +1463,18 @@
 
 .preview-header-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.notesheet-preview-trace-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .preview-zoom-group {
@@ -1543,47 +1547,42 @@
   letter-spacing: 0.5px;
 }
 
-/* Print Preview Paper Sheets (Exact Print Replica on Screen) */
-.notesheet-preview-container .notesheet-page-sheet {
-  background: #ffffff !important;
-  color: #000000 !important;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45) !important;
-  border-radius: 2px !important;
-  display: flex !important;
-  flex-direction: column !important;
-  box-sizing: border-box !important;
-  overflow: hidden !important;
-  position: relative !important;
+/* Shared paper layout for measurement, preview, and printing. */
+.notesheet-print-layout .notesheet-page-sheet:is(.paper-letter, .paper-a4) {
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--notesheet-paper-width) - 2 * var(--notesheet-paper-margin));
+  max-width: none;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+  background: #ffffff;
+  color: #000000;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-.notesheet-preview-container .notesheet-page-sheet.paper-letter {
-  width: 816px !important;
-  height: 1056px !important;
-  max-width: 816px !important;
-  max-height: 1056px !important;
+.notesheet-print-layout .paper-letter {
+  --notesheet-paper-width: 8.5in;
+  --notesheet-paper-height: 11in;
 }
 
-.notesheet-preview-container .notesheet-page-sheet.paper-a4 {
-  width: 794px !important;
-  height: 1123px !important;
-  max-width: 794px !important;
-  max-height: 1123px !important;
+.notesheet-print-layout .paper-a4 {
+  --notesheet-paper-width: 210mm;
+  --notesheet-paper-height: 297mm;
 }
 
-.notesheet-preview-container .notesheet-page-sheet.margin-tight {
-  padding: 19.2px !important;
+.notesheet-preview-container .notesheet-page-sheet:is(.paper-letter, .paper-a4) {
+  width: var(--notesheet-paper-width);
+  height: var(--notesheet-paper-height);
+  padding: var(--notesheet-paper-margin);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  border-radius: 2px;
+  overflow: hidden;
 }
 
-.notesheet-preview-container .notesheet-page-sheet.margin-compact {
-  padding: 28.8px !important;
-}
-
-.notesheet-preview-container .notesheet-page-sheet.margin-normal {
-  padding: 48px !important;
-}
-
-/* Page Header in Preview */
-.notesheet-preview-container .notesheet-page-header {
+.notesheet-print-layout .notesheet-page-header {
   display: flex !important;
   justify-content: space-between !important;
   align-items: center !important;
@@ -1592,37 +1591,31 @@
   margin-bottom: 6px !important;
 }
 
-.notesheet-preview-container .page-title {
+.notesheet-print-layout .page-title {
   color: #000000 !important;
   font-size: 12pt !important;
   font-weight: 800 !important;
 }
 
-.notesheet-preview-container .page-stats {
+.notesheet-print-layout .page-stats {
   color: #555555 !important;
   font-size: 8.5pt !important;
 }
 
-/* Columns Grid in Preview */
-.notesheet-preview-container .notesheet-columns-grid {
+.notesheet-print-layout .notesheet-columns-grid {
   display: grid !important;
   width: 100% !important;
+  flex: none;
   gap: 6px !important;
 }
 
-.notesheet-preview-container .notesheet-columns-grid.cols-1 { grid-template-columns: 1fr !important; }
-.notesheet-preview-container .notesheet-columns-grid.cols-2 { grid-template-columns: repeat(2, 1fr) !important; }
-.notesheet-preview-container .notesheet-columns-grid.cols-3 { grid-template-columns: repeat(3, 1fr) !important; }
-.notesheet-preview-container .notesheet-columns-grid.cols-4 { grid-template-columns: repeat(4, 1fr) !important; }
-
-.notesheet-preview-container .notesheet-column {
+.notesheet-print-layout .notesheet-column {
   display: flex !important;
   flex-direction: column !important;
   gap: 6px !important;
 }
 
-/* Cards in Preview */
-.notesheet-preview-container .notesheet-card {
+.notesheet-print-layout .notesheet-card {
   color: #000000 !important;
   break-inside: avoid !important;
   page-break-inside: avoid !important;
@@ -1630,39 +1623,171 @@
   box-shadow: none !important;
 }
 
-.notesheet-preview-container .notesheet-card.has-border {
+.notesheet-print-layout .notesheet-card.has-border {
   border: 1px solid #d0d7de !important;
   padding: 4px 6px !important;
 }
 
-.notesheet-preview-container .notesheet-card.has-border.has-category {
+.notesheet-print-layout .notesheet-card.has-border.has-category {
   border: 1px solid #d0d7de !important;
   border-left: 3.5pt solid var(--card-cat-color) !important;
 }
 
-.notesheet-preview-container .notesheet-card.no-border {
+.notesheet-print-layout .notesheet-card.no-border {
   border: none !important;
   padding: 4px 6px !important;
 }
 
-.notesheet-preview-container .notesheet-card.no-border.has-category {
+.notesheet-print-layout .notesheet-card.no-border.has-category {
   border: none !important;
   border-left: 3.5pt solid var(--card-cat-color) !important;
 }
 
-.notesheet-preview-container .notesheet-card.has-category {
+.notesheet-print-layout .notesheet-card.has-category {
   border-left: 3.5pt solid var(--card-cat-color) !important;
 }
 
-.notesheet-preview-container .notesheet-card.no-background {
+/* Card backgrounds */
+.notesheet-print-layout .notesheet-card.no-background {
   background: #ffffff !important;
 }
 
-.notesheet-preview-container .notesheet-card.has-background {
+.notesheet-print-layout .notesheet-card.has-background {
   background: #f6f8fa !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
 }
 
-.notesheet-preview-container .notesheet-card-header {
+.notesheet-print-layout .notesheet-page-footer {
+  display: flex !important;
+  justify-content: space-between !important;
+  color: #555555 !important;
+  border-top: 1px solid #cccccc !important;
+  padding-top: 3px !important;
+  margin-top: 6px !important;
+  font-size: 7.5pt !important;
+}
+
+/* Compact density */
+.notesheet-print-layout.density-compact .notesheet-columns-grid,
+.notesheet-print-layout.density-compact .notesheet-column {
+  gap: 4px !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card.has-border,
+.notesheet-print-layout.density-compact .notesheet-card.no-border {
+  padding: 2.5px 5px !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card-header {
+  border-bottom: 1px solid #e1e4e8 !important;
+  padding-bottom: 1px !important;
+  margin-bottom: 2px !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card-title {
+  font-size: calc(var(--notesheet-font-size, 8.5pt) * 0.9) !important;
+  line-height: 1.15 !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card-body {
+  line-height: 1.18 !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card-body p {
+  margin: 1px 0 !important;
+  line-height: 1.18 !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card-body pre {
+  margin: 2px 0 !important;
+  padding: 2px 4px !important;
+  line-height: 1.15 !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card-body code,
+.notesheet-print-layout.density-compact .notesheet-card-body pre code {
+  font-size: calc(var(--notesheet-font-size, 8.5pt) - 1.2pt) !important;
+  line-height: 1.15 !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card-body ul,
+.notesheet-print-layout.density-compact .notesheet-card-body ol {
+  margin: 1px 0 !important;
+  padding-inline-start: 13px !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-card-body li {
+  margin: 0 !important;
+  line-height: 1.18 !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-category-banner {
+  padding: 0 4px !important;
+  margin: -2.5px -5px 2px -5px !important;
+  font-size: 7.5pt !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-page-header {
+  padding-bottom: 2px !important;
+  margin-bottom: 4px !important;
+}
+
+.notesheet-print-layout.density-compact .notesheet-page-footer {
+  padding-top: 2px !important;
+  margin-top: 4px !important;
+  font-size: 7.5pt !important;
+}
+
+/* Normal density */
+.notesheet-print-layout.density-normal .notesheet-columns-grid,
+.notesheet-print-layout.density-normal .notesheet-column {
+  gap: 8px !important;
+}
+
+.notesheet-print-layout.density-normal .notesheet-card.has-border,
+.notesheet-print-layout.density-normal .notesheet-card.no-border {
+  padding: 4px 6px !important;
+}
+
+.notesheet-print-layout.density-normal .notesheet-card-header {
+  border-bottom: 1px solid #e1e4e8 !important;
+  padding-bottom: 2px !important;
+  margin-bottom: 4px !important;
+}
+
+.notesheet-print-layout.density-normal .notesheet-card-body p {
+  margin: 2px 0 !important;
+  line-height: 1.25 !important;
+}
+
+.notesheet-print-layout.density-normal .notesheet-card-body pre {
+  margin: 4px 0 !important;
+  padding: 4px 6px !important;
+  line-height: 1.25 !important;
+}
+
+.notesheet-print-layout .notesheet-category-banner {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 1px 5px !important;
+  margin: -4px -6px 4px -6px !important;
+  background: #f3f4f6 !important;
+  color: #000000 !important;
+  border-bottom: 1px solid #cccccc !important;
+  font-size: 8pt !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+
+.notesheet-print-layout .category-banner-title {
+  color: #000000 !important;
+}
+
+.notesheet-print-layout .notesheet-card-header {
   display: flex !important;
   align-items: center !important;
   border-bottom: 1px solid #e1e4e8 !important;
@@ -1670,166 +1795,107 @@
   margin-bottom: 3px !important;
 }
 
-.notesheet-preview-container .notesheet-card-header:empty,
-.notesheet-preview-container .notesheet-card-header:not(:has(.notesheet-card-title)) {
+.notesheet-print-layout .notesheet-card-header:not(.notesheet-trace-heading):not(:has(.notesheet-card-title)) {
   display: none !important;
 }
 
-.notesheet-preview-container .notesheet-card-title {
+.notesheet-print-layout .notesheet-card-title {
   color: #000000 !important;
   font-size: var(--notesheet-font-size, 8.5pt) !important;
   font-weight: 700 !important;
   line-height: 1.25 !important;
 }
 
-.notesheet-preview-container .notesheet-card-body {
+.notesheet-print-layout .notesheet-card-body {
   color: #000000 !important;
   font-size: var(--notesheet-font-size, 8.5pt) !important;
   line-height: 1.25 !important;
 }
 
-.notesheet-preview-container .notesheet-card-body p {
+.notesheet-print-layout .notesheet-card-body p {
   margin: 2px 0 !important;
   line-height: 1.25 !important;
 }
 
-.notesheet-preview-container .notesheet-card-body ul,
-.notesheet-preview-container .notesheet-card-body ol {
+.notesheet-print-layout .notesheet-card-body ul,
+.notesheet-print-layout .notesheet-card-body ol {
   margin: 2px 0 !important;
   padding-inline-start: 16px !important;
 }
 
-.notesheet-preview-container .notesheet-card-body li {
+.notesheet-print-layout .notesheet-card-body li {
   margin: 1px 0 !important;
   line-height: 1.25 !important;
 }
 
-.notesheet-preview-container .notesheet-card-body pre {
-  background: #f6f8fa !important;
+.notesheet-print-layout .notesheet-card-body pre {
+  background: transparent !important;
   border: 1px solid #d0d7de !important;
   border-radius: 3px !important;
   padding: 3px 5px !important;
   margin: 3px 0 !important;
   color: #24292f !important;
   line-height: 1.25 !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
 }
 
-.notesheet-preview-container .notesheet-card-body code,
-.notesheet-preview-container .notesheet-card-body pre code {
+.notesheet-print-layout .notesheet-card-body code,
+.notesheet-print-layout .notesheet-card-body pre code {
   font-size: calc(var(--notesheet-font-size, 8.5pt) - 1pt) !important;
   line-height: 1.25 !important;
 }
 
-.notesheet-preview-container .notesheet-card-body .token.comment { color: #57606a !important; font-style: italic !important; }
-.notesheet-preview-container .notesheet-card-body .token.keyword { color: #cf222e !important; font-weight: bold !important; }
-.notesheet-preview-container .notesheet-card-body .token.string { color: #0a3069 !important; }
-.notesheet-preview-container .notesheet-card-body .token.function { color: #8250df !important; }
-.notesheet-preview-container .notesheet-card-body .token.number,
-.notesheet-preview-container .notesheet-card-body .token.boolean { color: #0550ae !important; }
+.notesheet-print-layout .notesheet-card-body .token.comment { color: #57606a !important; font-style: italic !important; }
+.notesheet-print-layout .notesheet-card-body .token.keyword { color: #cf222e !important; font-weight: bold !important; }
+.notesheet-print-layout .notesheet-card-body .token.string { color: #0a3069 !important; }
+.notesheet-print-layout .notesheet-card-body .token.function { color: #8250df !important; }
+.notesheet-print-layout .notesheet-card-body .token.number,
+.notesheet-print-layout .notesheet-card-body .token.boolean { color: #0550ae !important; }
 
-.notesheet-preview-container .notesheet-page-footer {
-  display: flex !important;
-  justify-content: space-between !important;
-  color: #555555 !important;
-  border-top: 1px solid #cccccc !important;
-  padding-top: 3px !important;
-  margin-top: auto !important;
-  font-size: 7.5pt !important;
+/* Omit editor controls from the preview and printout. */
+.notesheet-print-layout .notesheet-card-actions,
+.notesheet-print-layout .notesheet-card-drag-handle,
+.notesheet-print-layout .notesheet-card-edit-wrapper,
+.notesheet-print-layout .notesheet-empty-state,
+.notesheet-print-layout .copy-code-button,
+.notesheet-print-layout button.copy-code-button,
+.notesheet-print-layout .code-block-action,
+.notesheet-print-layout .copy-code-button-text,
+.notesheet-print-layout .code-block-flair,
+.notesheet-print-layout .is-overflowing::after {
+  display: none !important;
 }
 
-/* Compact Density in Preview */
-.notesheet-preview-container.density-compact .notesheet-columns-grid,
-.notesheet-preview-container.density-compact .notesheet-column {
-  gap: 4px !important;
+.notesheet-print-layout .notesheet-card.notesheet-trace-card {
+  border-color: transparent !important;
+  background: transparent !important;
+  outline: 1px solid #666;
+  outline-offset: -1px;
+  flex-shrink: 0;
 }
 
-.notesheet-preview-container.density-compact .notesheet-card.has-border,
-.notesheet-preview-container.density-compact .notesheet-card.no-border {
-  padding: 2.5px 5px !important;
+.notesheet-print-layout .notesheet-card.notesheet-trace-card.has-category {
+  border-color: transparent transparent transparent var(--card-cat-color) !important;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
-.notesheet-preview-container.density-compact .notesheet-card-header {
-  border-bottom: 1px solid #e1e4e8 !important;
-  padding-bottom: 1px !important;
-  margin-bottom: 2px !important;
+.notesheet-print-layout .notesheet-trace-line {
+  position: absolute;
+  height: 0;
+  border-top: 1px dotted #999;
 }
 
-.notesheet-preview-container.density-compact .notesheet-card-title {
-  font-size: calc(var(--notesheet-font-size, 8.5pt) * 0.9) !important;
-  line-height: 1.15 !important;
+.notesheet-print-layout .notesheet-trace-spacer:is(.notesheet-page-header, .notesheet-page-footer) {
+  border-color: transparent !important;
+  flex-shrink: 0;
 }
 
-.notesheet-preview-container.density-compact .notesheet-card-body {
-  line-height: 1.18 !important;
-}
-
-.notesheet-preview-container.density-compact .notesheet-card-body p {
-  margin: 1px 0 !important;
-  line-height: 1.18 !important;
-}
-
-.notesheet-preview-container.density-compact .notesheet-card-body pre {
-  margin: 2px 0 !important;
-  padding: 2px 4px !important;
-  line-height: 1.15 !important;
-}
-
-.notesheet-preview-container.density-compact .notesheet-card-body code,
-.notesheet-preview-container.density-compact .notesheet-card-body pre code {
-  font-size: calc(var(--notesheet-font-size, 8.5pt) - 1.2pt) !important;
-  line-height: 1.15 !important;
-}
-
-.notesheet-preview-container.density-compact .notesheet-card-body ul,
-.notesheet-preview-container.density-compact .notesheet-card-body ol {
-  margin: 1px 0 !important;
-  padding-inline-start: 13px !important;
-}
-
-.notesheet-preview-container.density-compact .notesheet-card-body li {
-  margin: 0 !important;
-  line-height: 1.18 !important;
-}
-
-.notesheet-preview-container.density-compact .notesheet-page-header {
-  padding-bottom: 2px !important;
-  margin-bottom: 4px !important;
-}
-
-.notesheet-preview-container.density-compact .notesheet-page-footer {
-  padding-top: 2px !important;
-  margin-top: auto !important;
-  font-size: 7.5pt !important;
-}
-
-/* Keep normal-density preview measurements identical to the print rules. */
-.notesheet-preview-container.density-normal .notesheet-columns-grid,
-.notesheet-preview-container.density-normal .notesheet-column {
-  gap: 8px !important;
-}
-
-.notesheet-preview-container.density-normal .notesheet-card-header {
-  margin-bottom: 4px !important;
-}
-
-.notesheet-preview-container.density-normal .notesheet-card-body pre {
-  margin: 4px 0 !important;
-  padding: 4px 6px !important;
-  line-height: 1.25 !important;
-}
-
-/* ========================================================
-   EXAM PRINTING RULES (@media print)
-   ======================================================== */
-
+/* Only replace the Obsidian print layout while a notesheet is being printed. */
 @media print {
-  @page {
-    size: letter portrait;
-    margin: 0.25in;
-  }
-
-  html,
-  body {
+  html:has(> body > .notesheet-print-container),
+  body:has(> .notesheet-print-container) {
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -1838,7 +1904,6 @@
     overflow: visible !important;
   }
 
-  /* Obsidian core CSS shows body > .print and hides body > :not(.print) */
   body > .print.notesheet-print-container {
     display: block !important;
     position: static !important;
@@ -1855,336 +1920,11 @@
     overflow: visible !important;
   }
 
-  .notesheet-print-container .notesheet-page-sheet,
-  .notesheet-print-container .notesheet-page-sheet.paper-letter,
-  .notesheet-print-container .notesheet-page-sheet.paper-a4 {
-    display: block !important;
-    width: 100% !important;
-    max-width: none !important;
-    min-height: 0 !important;
-    height: auto !important;
-    box-shadow: none !important;
-    border-radius: 0 !important;
-    background: #ffffff !important;
-    color: #000000 !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    box-sizing: border-box !important;
-  }
-
-  /* Page breaks between sheets: break after each page except the last */
   .notesheet-print-container .notesheet-page-sheet:not(:last-child) {
-    break-after: page !important;
-    page-break-after: always !important;
+    break-after: page;
   }
 
-  .notesheet-print-container .notesheet-page-header {
-    display: flex !important;
-    justify-content: space-between !important;
-    align-items: center !important;
-    border-bottom: 2px solid #333333 !important;
-    padding-bottom: 3px !important;
-    margin-bottom: 6px !important;
-  }
-
-  .notesheet-print-container .page-title {
-    color: #000000 !important;
-    font-size: 12pt !important;
-    font-weight: 800 !important;
-  }
-
-  .notesheet-print-container .page-stats {
-    color: #555555 !important;
-    font-size: 8.5pt !important;
-  }
-
-  .notesheet-print-container .notesheet-columns-grid {
-    display: grid !important;
-    width: 100% !important;
-    gap: 6px !important;
-  }
-
-  .notesheet-print-container .notesheet-columns-grid.cols-1 { grid-template-columns: 1fr !important; }
-  .notesheet-print-container .notesheet-columns-grid.cols-2 { grid-template-columns: repeat(2, 1fr) !important; }
-  .notesheet-print-container .notesheet-columns-grid.cols-3 { grid-template-columns: repeat(3, 1fr) !important; }
-  .notesheet-print-container .notesheet-columns-grid.cols-4 { grid-template-columns: repeat(4, 1fr) !important; }
-
-  .notesheet-print-container .notesheet-column {
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 6px !important;
-  }
-
-  .notesheet-print-container .notesheet-card {
-    color: #000000 !important;
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-    border-radius: 4px !important;
-    box-shadow: none !important;
-  }
-
-  .notesheet-print-container .notesheet-card.has-border {
-    border: 1px solid #d0d7de !important;
-    padding: 4px 6px !important;
-  }
-
-  .notesheet-print-container .notesheet-card.has-border.has-category {
-    border: 1px solid #d0d7de !important;
-    border-left: 3.5pt solid var(--card-cat-color) !important;
-  }
-
-  .notesheet-print-container .notesheet-card.no-border {
-    border: none !important;
-    padding: 4px 6px !important;
-  }
-
-  .notesheet-print-container .notesheet-card.no-border.has-category {
-    border: none !important;
-    border-left: 3.5pt solid var(--card-cat-color) !important;
-  }
-
-  .notesheet-print-container .notesheet-card.has-category {
-    border-left: 3.5pt solid var(--card-cat-color) !important;
-  }
-
-  /* Card Background Variations in Print */
-  .notesheet-print-container .notesheet-card.no-background {
-    background: #ffffff !important;
-  }
-
-  .notesheet-print-container .notesheet-card.has-background {
-    background: #f6f8fa !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  /* Compact Density in Print */
-  .notesheet-print-container.density-compact .notesheet-columns-grid,
-  .notesheet-print-container.density-compact .notesheet-column {
-    gap: 4px !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card.has-border,
-  .notesheet-print-container.density-compact .notesheet-card.no-border {
-    padding: 2.5px 5px !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card-header {
-    border-bottom: 1px solid #e1e4e8 !important;
-    padding-bottom: 1px !important;
-    margin-bottom: 2px !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card-title {
-    font-size: calc(var(--notesheet-font-size, 8.5pt) * 0.9) !important;
-    line-height: 1.15 !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card-body {
-    line-height: 1.18 !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card-body p {
-    margin: 1px 0 !important;
-    line-height: 1.18 !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card-body pre {
-    margin: 2px 0 !important;
-    padding: 2px 4px !important;
-    line-height: 1.15 !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card-body code,
-  .notesheet-print-container.density-compact .notesheet-card-body pre code {
-    font-size: calc(var(--notesheet-font-size, 8.5pt) - 1.2pt) !important;
-    line-height: 1.15 !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card-body ul,
-  .notesheet-print-container.density-compact .notesheet-card-body ol {
-    margin: 1px 0 !important;
-    padding-inline-start: 13px !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-card-body li {
-    margin: 0 !important;
-    line-height: 1.18 !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-category-banner {
-    padding: 0 4px !important;
-    margin: -2.5px -5px 2px -5px !important;
-    font-size: 7.5pt !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-page-header {
-    padding-bottom: 2px !important;
-    margin-bottom: 4px !important;
-  }
-
-  .notesheet-print-container.density-compact .notesheet-page-footer {
-    padding-top: 2px !important;
-    margin-top: 4px !important;
-    font-size: 7.5pt !important;
-  }
-
-  /* Normal Density in Print */
-  .notesheet-print-container.density-normal .notesheet-columns-grid,
-  .notesheet-print-container.density-normal .notesheet-column {
-    gap: 8px !important;
-  }
-
-  .notesheet-print-container.density-normal .notesheet-card.has-border,
-  .notesheet-print-container.density-normal .notesheet-card.no-border {
-    padding: 4px 6px !important;
-  }
-
-  .notesheet-print-container.density-normal .notesheet-card-header {
-    border-bottom: 1px solid #e1e4e8 !important;
-    padding-bottom: 2px !important;
-    margin-bottom: 4px !important;
-  }
-
-  .notesheet-print-container.density-normal .notesheet-card-body p {
-    margin: 2px 0 !important;
-    line-height: 1.25 !important;
-  }
-
-  .notesheet-print-container.density-normal .notesheet-card-body pre {
-    margin: 4px 0 !important;
-    padding: 4px 6px !important;
-    line-height: 1.25 !important;
-  }
-
-  .notesheet-print-container .notesheet-category-banner {
-    display: flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-    padding: 1px 5px !important;
-    margin: -4px -6px 4px -6px !important;
-    background: #f3f4f6 !important;
-    color: #000000 !important;
-    border-bottom: 1px solid #cccccc !important;
-    font-size: 8pt !important;
-    font-weight: 700 !important;
-    text-transform: uppercase !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  .notesheet-print-container .category-banner-title {
-    color: #000000 !important;
-  }
-
-  .notesheet-print-container .notesheet-card-header {
-    display: flex !important;
-    align-items: center !important;
-    border-bottom: 1px solid #e1e4e8 !important;
-    padding-bottom: 2px !important;
-    margin-bottom: 3px !important;
-  }
-
-  .notesheet-print-container .notesheet-card-header:empty,
-  .notesheet-print-container .notesheet-card-header:not(:has(.notesheet-card-title)) {
-    display: none !important;
-  }
-
-  .notesheet-print-container .notesheet-card-title {
-    color: #000000 !important;
-    font-size: var(--notesheet-font-size, 8.5pt) !important;
-    font-weight: 700 !important;
-    line-height: 1.25 !important;
-  }
-
-  .notesheet-print-container .notesheet-card-body {
-    color: #000000 !important;
-    font-size: var(--notesheet-font-size, 8.5pt) !important;
-    line-height: 1.25 !important;
-  }
-
-  .notesheet-print-container .notesheet-card-body p {
-    margin: 2px 0 !important;
-    line-height: 1.25 !important;
-  }
-
-  .notesheet-print-container .notesheet-card-body ul,
-  .notesheet-print-container .notesheet-card-body ol {
-    margin: 2px 0 !important;
-    padding-inline-start: 16px !important;
-  }
-
-  .notesheet-print-container .notesheet-card-body li {
-    margin: 1px 0 !important;
-    line-height: 1.25 !important;
-  }
-
-  .notesheet-print-container .notesheet-card-body pre {
-    background: #f6f8fa !important;
-    border: 1px solid #d0d7de !important;
-    border-radius: 3px !important;
-    padding: 3px 5px !important;
-    margin: 3px 0 !important;
-    color: #24292f !important;
-    line-height: 1.25 !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  .notesheet-print-container .notesheet-card-body code,
-  .notesheet-print-container .notesheet-card-body pre code {
-    font-size: calc(var(--notesheet-font-size, 8.5pt) - 1pt) !important;
-    line-height: 1.25 !important;
-  }
-
-  .notesheet-print-container .notesheet-card-body .token.comment { color: #57606a !important; font-style: italic !important; }
-  .notesheet-print-container .notesheet-card-body .token.keyword { color: #cf222e !important; font-weight: bold !important; }
-  .notesheet-print-container .notesheet-card-body .token.string { color: #0a3069 !important; }
-  .notesheet-print-container .notesheet-card-body .token.function { color: #8250df !important; }
-  .notesheet-print-container .notesheet-card-body .token.number,
-  .notesheet-print-container .notesheet-card-body .token.boolean { color: #0550ae !important; }
-
-  /* Hide all interactive card UI, guides, and buttons in print */
-  .notesheet-print-container .notesheet-card-actions,
-  .notesheet-print-container .notesheet-card-drag-handle,
-  .notesheet-print-container .notesheet-card-source-badge,
-  .notesheet-print-container .notesheet-card-category-pill,
-  .notesheet-print-container .notesheet-card-edit-wrapper,
-  .notesheet-print-container .notesheet-empty-state,
-  .notesheet-print-container .drag-target-active,
-  .notesheet-print-container .copy-code-button,
-  .notesheet-print-container button.copy-code-button,
-  .notesheet-print-container .code-block-action,
-  .notesheet-print-container .copy-code-button-text,
-  .notesheet-print-container .code-block-flair,
-  .notesheet-print-container .is-overflowing::after {
-    display: none !important;
-  }
-
-  .notesheet-print-container .notesheet-page-footer {
-    display: flex !important;
-    justify-content: space-between !important;
-    color: #555555 !important;
-    border-top: 1px solid #cccccc !important;
-    padding-top: 3px !important;
-    margin-top: 6px !important;
-    font-size: 7.5pt !important;
-  }
-
-  /* Hide all Obsidian application UI and sidebars */
-  body > :not(.notesheet-print-container) {
-    display: none !important;
-  }
-
-  .app-container,
-  .workspace,
-  .workspace-ribbon,
-  .workspace-split,
-  .workspace-tab-header-container,
-  .titlebar,
-  .status-bar,
-  .modal-container,
-  .notice-container {
+  body:has(> .notesheet-print-container) > :not(.notesheet-print-container) {
     display: none !important;
   }
 }
