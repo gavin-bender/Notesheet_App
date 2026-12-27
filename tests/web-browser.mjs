@@ -44,6 +44,30 @@ try {
   const fileInput = page.locator('#file-input');
   const front = page.locator('[data-side="front"]');
   const back = page.locator('[data-side="back"]');
+  const settingsButton = page.getByRole('button', { name: 'Settings', exact: true });
+  const settingsCard = page.locator('#settings-card');
+
+  async function openSettings() {
+    if (await settingsButton.getAttribute('aria-expanded') === 'false') await settingsButton.click();
+    await settingsCard.waitFor({ state: 'visible' });
+  }
+
+  assert.equal(await settingsCard.isVisible(), false, 'Settings starts closed');
+  const pagePosition = await front.boundingBox();
+  await openSettings();
+  assert.equal(await settingsButton.getAttribute('aria-expanded'), 'true');
+  const triggerBox = await settingsButton.boundingBox();
+  const cardBox = await settingsCard.boundingBox();
+  assert.ok(Math.abs(cardBox.x + cardBox.width - (triggerBox.x + triggerBox.width)) < 2);
+  assert.ok(cardBox.y >= triggerBox.y + triggerBox.height);
+  assert.equal((await front.boundingBox()).y, pagePosition.y, 'Opening Settings does not move the paper');
+  await page.getByLabel('Paper size').focus();
+  await page.keyboard.press('Escape');
+  assert.equal(await settingsCard.isVisible(), false);
+  assert.equal(await settingsButton.evaluate(button => document.activeElement === button), true);
+  await openSettings();
+  await title.click();
+  assert.equal(await settingsCard.isVisible(), false, 'Clicking outside closes Settings');
 
   async function attach(name, content) {
     await fileInput.setInputFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from(content) });
@@ -110,11 +134,14 @@ try {
   await page.locator('#print-button[data-test-printed="yes"]').waitFor();
 
   await assertPdfSize({}, 612, 792);
+  await openSettings();
   await page.getByLabel('Orientation').selectOption('landscape');
   await page.getByLabel('Paper size').selectOption('a4');
   await assertPdfSize({}, 841.89, 595.28);
   await page.getByLabel('Orientation').selectOption('portrait');
   await page.getByLabel('Paper size').selectOption('letter');
+  await page.keyboard.press('Escape');
+  await title.click();
 
   const backup = await download();
   assert.equal(backup.filename, 'EECS 203 Final Review.notesheet.md');
@@ -156,7 +183,9 @@ try {
     const moved = await download();
     assert.equal(moved.data.pages[0].items[0].column, 1);
   }
+  await openSettings();
   await page.getByLabel('On this device').selectOption(backup.data.id);
+  await title.click();
   await front.getByRole('button', { name: 'Edit Set identities' }).waitFor();
 
   const secondTab = await context.newPage();
@@ -169,7 +198,9 @@ try {
   assert.equal(conflict.data.title, 'My local copy');
   await secondTab.close();
 
+  await openSettings();
   await page.getByRole('button', { name: 'New sheet' }).click();
+  assert.equal(await settingsCard.isVisible(), false);
   await assertPdfSize({}, 612, 792);
   await page.getByRole('button', { name: 'Add card to front', exact: true }).click();
   await page.getByLabel('Markdown', { exact: true }).fill('Many lines\n\n' + Array(150).fill('- Long line of material').join('\n'));
@@ -178,6 +209,13 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Print / PDF' }).isDisabled(), true);
 
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  const mobileSettings = await settingsButton.boundingBox();
+  const mobileImport = await page.getByRole('button', { name: 'Import', exact: true }).boundingBox();
+  assert.ok(Math.abs(mobileSettings.y - mobileImport.y) < 2, 'The toolbar fits on one row at 390px');
+  await openSettings();
+  const mobileCard = await settingsCard.boundingBox();
+  assert.ok(mobileCard.x >= 0 && mobileCard.x + mobileCard.width <= 390);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   assert.deepEqual(pageErrors, []);
 
@@ -201,8 +239,8 @@ try {
   await storageOff.close();
 
   console.log(useWebKit
-    ? 'WebKit checks passed for Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
-    : 'Chrome checks passed for Markdown and LaTeX, imports, editable downloads, local autosave, drag and drop, and two-page Letter and A4 PDFs.');
+    ? 'WebKit checks passed for the Settings card, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
+    : 'Chrome checks passed for the Settings card, Markdown and LaTeX, imports, editable downloads, local autosave, drag and drop, and two-page Letter and A4 PDFs.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

@@ -1,5 +1,5 @@
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { build } from 'esbuild';
 
 const outdir = 'dist/web';
@@ -11,12 +11,18 @@ const { metafile } = await build({
   format: 'esm',
   target: 'es2022',
   outdir,
+  entryNames: '[name]-[hash]',
   minify: true,
   metafile: true,
   loader: { '.woff': 'file', '.woff2': 'file', '.ttf': 'file' },
   assetNames: 'fonts/[name]-[hash]'
 });
-await copyFile('web/index.html', `${outdir}/index.html`);
+const bundle = Object.entries(metafile.outputs).find(([, output]) => output.entryPoint === 'src/web/main.ts');
+if (!bundle?.[1].cssBundle) throw new Error('Expected JavaScript and CSS for the Notesheet entry point.');
+const index = (await readFile('web/index.html', 'utf8'))
+  .replace('./app.js', `./${basename(bundle[0])}`)
+  .replace('./app.css', `./${basename(bundle[1].cssBundle)}`);
+await writeFile(`${outdir}/index.html`, index);
 
 // Keep the notices for the libraries distributed in the compiled site.
 const dependencies = new Set();

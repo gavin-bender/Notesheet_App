@@ -329,6 +329,34 @@ async function printSheet(): Promise<void> {
   }
 }
 
+const settingsButton = document.querySelector<HTMLButtonElement>('#settings-button')!;
+const settingsCard = document.querySelector<HTMLElement>('#settings-card')!;
+const settingsControl = settingsButton.parentElement!;
+
+function showSettings(open: boolean): void {
+  settingsCard.hidden = !open;
+  settingsButton.setAttribute('aria-expanded', String(open));
+}
+
+settingsButton.addEventListener('click', () => showSettings(settingsCard.hidden));
+settingsControl.addEventListener('focusout', event => {
+  if (!settingsCard.hidden && event.relatedTarget instanceof Node && !settingsControl.contains(event.relatedTarget)) {
+    showSettings(false);
+  }
+});
+settingsControl.addEventListener('keydown', event => {
+  if (!settingsCard.hidden && event.key === 'Escape') {
+    event.preventDefault();
+    showSettings(false);
+    settingsButton.focus();
+  }
+});
+document.addEventListener('pointerdown', event => {
+  if (!settingsCard.hidden && event.target instanceof Node && !settingsControl.contains(event.target)) {
+    showSettings(false);
+  }
+});
+
 document.querySelector('#import-button')!.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0];
@@ -337,6 +365,7 @@ fileInput.addEventListener('change', () => {
 });
 document.querySelector('#download-button')!.addEventListener('click', downloadSheet);
 document.querySelector('#new-sheet')!.addEventListener('click', () => {
+  showSettings(false);
   openSheet(newSheet());
   titleInput.focus();
   titleInput.select();
