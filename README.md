@@ -101,7 +101,7 @@ The install needs three files:
 - `manifest.json`: Obsidian plugin manifest
 - `styles.css`: Sheet styling and `@media print` rules
 
-## EECS 203 web edition
+## Web edition
 
 Open the [Notesheet web app](https://gbender.com/notesheet/) in your browser. Create a sheet, add cards to the front and back, and enter Markdown or LaTeX in each card. Drag a card by its grip with a mouse or finger. The insertion line shows where it will land. On a phone or tablet, hold the card near the top or bottom of the screen to scroll between pages. The card editor also lets you choose a side or column.
 
