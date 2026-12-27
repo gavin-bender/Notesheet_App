@@ -47,6 +47,10 @@ try {
   const back = page.locator('#pages [data-side="back"]');
   const settingsButton = page.getByRole('button', { name: 'Settings', exact: true });
   const settingsCard = page.locator('#settings-card');
+  const pluginLink = page.getByRole('link', { name: 'Get Obsidian Plugin', exact: true });
+  assert.equal(await pluginLink.getAttribute('href'), 'https://community.obsidian.md/plugins/notesheet');
+  assert.equal(await pluginLink.getAttribute('target'), '_blank');
+  assert.ok(await pluginLink.isVisible());
 
   async function openSettings() {
     if (await settingsButton.getAttribute('aria-expanded') === 'false') await settingsButton.click();
@@ -398,7 +402,9 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const mobileSettings = await settingsButton.boundingBox();
   const mobileImport = await page.getByRole('button', { name: 'Import', exact: true }).boundingBox();
-  assert.ok(Math.abs(mobileSettings.y - mobileImport.y) < 2, 'The toolbar fits on one row at 390px');
+  assert.ok(Math.abs(mobileSettings.y - mobileImport.y) < 2, 'The sheet actions fit on one row at 390px');
+  const mobilePlugin = await pluginLink.boundingBox();
+  assert.ok(mobilePlugin.x >= 0 && mobilePlugin.x + mobilePlugin.width <= 390);
   await openSettings();
   const mobileCard = await settingsCard.boundingBox();
   assert.ok(mobileCard.x >= 0 && mobileCard.x + mobileCard.width <= 390);
