@@ -103,7 +103,7 @@ The install needs three files:
 
 ## EECS 203 web edition
 
-The browser app opens directly from a static site. Create a sheet, add cards to the front and back, and enter Markdown or LaTeX in each card. Drag a card by its grip with a mouse or finger. The insertion line shows where it will land. On a phone or tablet, hold the card near the top or bottom of the screen to scroll between pages. The card editor also lets you choose a side or column.
+Open the [Notesheet web app](https://gbender.com/notesheet/) in your browser. Create a sheet, add cards to the front and back, and enter Markdown or LaTeX in each card. Drag a card by its grip with a mouse or finger. The insertion line shows where it will land. On a phone or tablet, hold the card near the top or bottom of the screen to scroll between pages. The card editor also lets you choose a side or column.
 
 - **Import** opens an existing `.notesheet.md` as a new editable sheet. Text from linked cards comes with the sheet as a standalone copy. Vault links, attachments, and live sync are specific to the Obsidian plugin.
 - **Import** also opens ordinary Markdown files. Pick the blocks you want and choose a side to add them to the current sheet.
@@ -126,9 +126,11 @@ Run `npm run test:web` after the web build to exercise it in an installed Google
 
 With Playwright WebKit installed, set `NOTESHEET_WEB_ENGINE=webkit` to run the editing and print-control checks in WebKit.
 
-### GitHub Pages
+### Web deployment
 
-The Pages site publishes the root of the `gh-pages` branch. Build the web edition on the designated build host and publish the contents of `dist/web/` to that branch, preserving the root `.nojekyll` file. The Pages branch contains only the static output.
+The homelab serves the contents of `dist/web/` from the `notesheet/` directory under the `gbender.com` portfolio web root. Build on the homelab and publish the hashed JavaScript, CSS, and fonts before replacing `index.html`.
+
+The [old GitHub Pages editor](https://gavin-bender.github.io/Notesheet_App/) stays available so students can recover sheets stored in that browser. Use **Download editable file** there, then **Import** at the new address. The Pages branch contains the legacy build and migration notice.
 
 ## License
 
