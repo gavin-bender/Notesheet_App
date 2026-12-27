@@ -101,6 +101,32 @@ The install needs three files:
 - `manifest.json`: Obsidian plugin manifest
 - `styles.css`: Sheet styling and `@media print` rules
 
+## EECS 203 web edition
+
+The browser app opens directly from a static site. Create a sheet, add cards to the front and back, and enter Markdown or LaTeX in each card. Drag cards between columns and sides. The card editor also has controls to change side, column, and order without dragging.
+
+- **Import** opens an existing `.notesheet.md` as a new editable sheet. Text from linked cards comes with the sheet as a standalone copy. Vault links, attachments, and live sync are specific to the Obsidian plugin.
+- **Import** also opens ordinary Markdown files. Pick the blocks you want and choose a side to add them to the current sheet.
+- **Download editable file** saves a `.notesheet.md` that can be opened by the web app or Obsidian plugin. The browser autosaves sheets on the current device and site. Download an editable copy for backups or to switch devices.
+- **Print / PDF** opens the browser print dialog. Use **Save as PDF** there for a PDF copy. The web edition lays out the front and back as two pages. If a side exceeds the page limit, move cards or adjust the layout before printing.
+
+From the same checkout, use Node.js 22 or newer to build the web edition:
+
+```bash
+npm ci
+npm run build:web
+```
+
+Serve or publish the contents of `dist/web/` on any static host, including under a URL subdirectory. The build includes the JavaScript, CSS, and math fonts. Opening the built HTML requires an HTTP or HTTPS server. The existing `npm run build` command still produces the Obsidian plugin.
+
+Run `npm run test:web` after the web build to exercise it in an installed Google Chrome. Set `NOTESHEET_CHROME_PATH` to use a specific Chrome or Chromium executable.
+
+With Playwright WebKit installed, set `NOTESHEET_WEB_ENGINE=webkit` to run the editing and print-control checks in WebKit.
+
+### GitHub Pages
+
+The Pages site publishes the root of the `gh-pages` branch. Build the web edition on the designated build host and publish the contents of `dist/web/` to that branch, preserving the root `.nojekyll` file. The Pages branch contains only the static output.
+
 ## License
 
 [MIT](LICENSE)

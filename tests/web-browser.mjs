@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname } from 'node:path';
+import { chromium, webkit } from 'playwright-core';
+
+const root = new URL('../dist/web/', import.meta.url);
+const types = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf'
+};
+const server = createServer(async (request, response) => {
+  const path = (request.url ?? '').replace(/^\/course\//, '') || 'index.html';
+  if (!/^(?:fonts\/)?[a-zA-Z0-9_.-]+$/.test(path)) {
+    response.writeHead(404).end();
+    return;
+  }
+  try {
+    const bytes = await readFile(new URL(path, root));
+    response.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' }).end(bytes);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+let browser;
+try {
+  const executablePath = process.env.NOTESHEET_CHROME_PATH;
+  const useWebKit = process.env.NOTESHEET_WEB_ENGINE === 'webkit';
+  browser = useWebKit ? await webkit.launch()
+    : await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
+  const url = `http://127.0.0.1:${server.address().port}/course/`;
+  const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 950 } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const remoteRequests = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('request', request => {
+    if (request.url().startsWith('https://')) remoteRequests.push(request.url());
+  });
+  await page.goto(url);
+  const title = page.getByRole('textbox', { name: 'Sheet title' });
+  const fileInput = page.locator('#file-input');
+  const front = page.locator('[data-side="front"]');
+  const back = page.locator('[data-side="back"]');
+
+  async function attach(name, content) {
+    await fileInput.setInputFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from(content) });
+  }
+
+  async function download() {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download editable file' }).click()
+    ]);
+    const bytes = await readFile(await file.path());
+    const source = bytes.toString('utf8');
+    const data = JSON.parse(source.match(/```notesheet-data\n([\s\S]*?)\n```/)[1]);
+    return { filename: file.suggestedFilename(), source, data };
+  }
+
+  async function assertPdfSize(options, width, height) {
+    if (useWebKit) return;
+    const pdf = await page.pdf({ preferCSSPageSize: true, ...options });
+    const structure = pdf.toString('latin1');
+    assert.equal((structure.match(/\/Type\s*\/Page\b/g) ?? []).length, 2, 'The PDF has two pages');
+    const boxes = [...structure.matchAll(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g)];
+    assert.equal(boxes.length, 2);
+    for (const [, actualWidth, actualHeight] of boxes) {
+      assert.ok(Math.abs(Number(actualWidth) - width) < 1.5, `PDF width should be ${width}pt, received ${actualWidth}pt`);
+      assert.ok(Math.abs(Number(actualHeight) - height) < 1.5, `PDF height should be ${height}pt, received ${actualHeight}pt`);
+    }
+  }
+
+  await title.fill('EECS 203 Final Review');
+  await page.getByRole('button', { name: 'Add card to front', exact: true }).click();
+  await page.getByLabel('Card title').fill('Set identities');
+  await page.getByLabel('Markdown', { exact: true }).fill(
+    'A set identity is $A \\cup A = A$.\n\n' +
+    '| Operation | Rule |\n| --- | --- |\n| Union | Idempotent |\n\n' +
+    '$$\n\\sum_{i=1}^n i=\\frac{n(n+1)}{2}\n$$\n\n' +
+    '![Private image](https://images.invalid/lecture.png)\n\n<script>globalThis.bad = true;</script>'
+  );
+  await page.getByRole('button', { name: 'Save card' }).click();
+  await front.getByRole('button', { name: 'Edit Set identities' }).waitFor();
+  assert.equal(await front.locator('.katex').count(), 2);
+  assert.equal(await front.locator('table').count(), 1);
+  assert.equal(await front.locator('img, .paper-card-body script').count(), 0);
+  assert.deepEqual(remoteRequests, []);
+
+  await attach('discrete-math.md', '# Pigeonhole principle\r\n\r\nIf $n+1$ objects go in $n$ boxes, one box holds two.\r\n\r\n## Ignore this\r\n\r\nUnselected text.');
+  await page.getByRole('dialog', { name: 'Import Markdown' }).waitFor();
+  await page.getByLabel('Add to').selectOption('back');
+  await page.getByRole('button', { name: 'Add 1 block' }).click();
+  await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Edit Ignore this' }).count(), 0);
+
+  await attach('a.notesheet.md', 'corrupted backup');
+  await page.getByText('This notesheet file could not be read.').waitFor();
+  await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
+
+  await page.reload();
+  assert.equal(await title.inputValue(), 'EECS 203 Final Review');
+  await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
+  await page.locator('#print-button').evaluate(button => {
+    window.print = () => { button.dataset.testPrinted = 'yes'; };
+  });
+  await page.getByRole('button', { name: 'Print / PDF' }).click();
+  await page.locator('#print-button[data-test-printed="yes"]').waitFor();
+
+  await assertPdfSize({}, 612, 792);
+  await page.getByLabel('Orientation').selectOption('landscape');
+  await page.getByLabel('Paper size').selectOption('a4');
+  await assertPdfSize({}, 841.89, 595.28);
+  await page.getByLabel('Orientation').selectOption('portrait');
+  await page.getByLabel('Paper size').selectOption('letter');
+
+  const backup = await download();
+  assert.equal(backup.filename, 'EECS 203 Final Review.notesheet.md');
+  assert.equal(backup.data.pages[1].items[0].title, 'Pigeonhole principle');
+  const linked = backup.source.replace('"sourceFile": ""', '"sourceFile": "Lectures/Sets.md"')
+    .replace('"blockId": ""', '"blockId": "ns-sets"').replace(/\n/g, '\r\n');
+  await attach('from-obsidian.notesheet.md', linked);
+  await page.getByText('Imported as a new editable sheet.').waitFor();
+  await front.getByRole('button', { name: 'Edit Set identities' }).click();
+  await page.getByLabel('Card title').fill('Set laws');
+  await page.getByLabel('Side', { exact: true }).selectOption('back');
+  await page.getByRole('button', { name: 'Save card' }).click();
+  await back.getByRole('button', { name: 'Edit Set laws' }).waitFor();
+  const edited = await download();
+  const cards = edited.data.pages[1].items;
+  assert.notEqual(edited.data.id, backup.data.id);
+  assert.equal(cards[1].title, 'Set laws');
+  assert.equal(cards[1].sourceFile, '');
+  assert.equal(cards[1].blockId, '');
+  assert.equal(edited.data.pages[0].items.length, 0);
+
+  await back.getByRole('button', { name: 'Edit Set laws' }).click();
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await page.getByRole('button', { name: 'Move down' }).click();
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await page.getByRole('button', { name: 'Save card' }).click();
+  const reordered = await download();
+  assert.deepEqual(reordered.data.pages[1].items.map(card => card.title), ['Set laws', 'Pigeonhole principle']);
+  if (!useWebKit) {
+    const source = await back.locator('.paper-card').first().boundingBox();
+    await page.mouse.move(source.x + 15, source.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(source.x + 21, source.y + 15, { steps: 4 });
+    await page.locator('.drag-active').waitFor();
+    const destination = await front.locator('.paper-column').nth(1).boundingBox();
+    await page.mouse.move(destination.x + 15, destination.y + 24, { steps: 10 });
+    await page.mouse.up();
+    await front.getByRole('button', { name: 'Edit Set laws' }).waitFor();
+    const moved = await download();
+    assert.equal(moved.data.pages[0].items[0].column, 1);
+  }
+  await page.getByLabel('On this device').selectOption(backup.data.id);
+  await front.getByRole('button', { name: 'Edit Set identities' }).waitFor();
+
+  const secondTab = await context.newPage();
+  await secondTab.goto(url);
+  await secondTab.getByRole('textbox', { name: 'Sheet title' }).fill('Edited in the other tab');
+  await title.fill('My local copy');
+  await page.getByText('Saved as a copy because this sheet changed in another tab.').waitFor();
+  const conflict = await download();
+  assert.notEqual(conflict.data.id, backup.data.id);
+  assert.equal(conflict.data.title, 'My local copy');
+  await secondTab.close();
+
+  await page.getByRole('button', { name: 'New sheet' }).click();
+  await assertPdfSize({}, 612, 792);
+  await page.getByRole('button', { name: 'Add card to front', exact: true }).click();
+  await page.getByLabel('Markdown', { exact: true }).fill('Many lines\n\n' + Array(150).fill('- Long line of material').join('\n'));
+  await page.getByRole('button', { name: 'Save card' }).click();
+  await page.getByText('Front overflows.', { exact: false }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Print / PDF' }).isDisabled(), true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  assert.deepEqual(pageErrors, []);
+
+  const storageOff = await browser.newContext({ acceptDownloads: true });
+  await storageOff.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('notesheet:web:sheet:')) throw new DOMException('Storage is full', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+  });
+  const unsavedPage = await storageOff.newPage();
+  await unsavedPage.goto(url);
+  await unsavedPage.getByRole('textbox', { name: 'Sheet title' }).fill('Still downloadable');
+  await unsavedPage.getByText('Autosave unavailable. Download to keep your edits.').waitFor();
+  const [fallback] = await Promise.all([
+    unsavedPage.waitForEvent('download'),
+    unsavedPage.getByRole('button', { name: 'Download editable file' }).click()
+  ]);
+  assert.equal(fallback.suggestedFilename(), 'Still downloadable.notesheet.md');
+  await storageOff.close();
+
+  console.log(useWebKit
+    ? 'WebKit checks passed for Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
+    : 'Chrome checks passed for Markdown and LaTeX, imports, editable downloads, local autosave, drag and drop, and two-page Letter and A4 PDFs.');
+} finally {
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
+}

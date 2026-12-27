@@ -1,4 +1,5 @@
 import { App, TFile, normalizePath } from 'obsidian';
+import { getNotesheetPayload, serializeNotesheet } from './NotesheetFormat';
 import { NotesheetData, createDefaultNotesheetData, DEFAULT_CATEGORIES } from '../types';
 
 function ensureFrontAndBack(data: NotesheetData): NotesheetData {
@@ -22,20 +23,7 @@ export class NotesheetStore {
    * Serialize notesheet data to markdown format with frontmatter and codeblock.
    */
   public serialize(data: NotesheetData): string {
-    const jsonStr = JSON.stringify(data, null, 2);
-    return `---
-notesheet: true
-title: ${JSON.stringify(data.title)}
-pageSize: ${data.settings.pageSize}
-columns: ${data.settings.columns}
-fontSize: ${data.settings.fontSize}
-updatedAt: ${new Date().toISOString()}
----
-
-\`\`\`notesheet-data
-${jsonStr}
-\`\`\`
-`;
+    return serializeNotesheet(data);
   }
 
   /**
@@ -43,10 +31,10 @@ ${jsonStr}
    */
   public deserialize(content: string, fallbackTitle = 'Notesheet'): NotesheetData {
     // Try to find ```notesheet-data ... ``` or ```notesheet ... ```
-    const match = content.match(/```notesheet(?:-data)?\s*\n([\s\S]*?)\n```/);
-    if (match && match[1]) {
+    const payload = getNotesheetPayload(content);
+    if (payload) {
       try {
-        const parsed = JSON.parse(match[1]) as NotesheetData;
+        const parsed = JSON.parse(payload) as NotesheetData;
         if (parsed && parsed.pages) {
           // Backward compatibility for categories
           if (!parsed.categories || !Array.isArray(parsed.categories)) {
