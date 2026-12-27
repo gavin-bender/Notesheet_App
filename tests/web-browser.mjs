@@ -294,14 +294,12 @@ try {
   assert.ok(edited.data.categories.every(category => category.id !== proofCategory.id));
   assert.equal(edited.data.pages[0].items.length, 0);
 
-  await back.getByRole('button', { name: 'Edit Set laws' }).click();
-  await page.getByRole('button', { name: 'Move up' }).click();
-  await page.getByRole('button', { name: 'Move down' }).click();
-  await page.getByRole('button', { name: 'Move up' }).click();
-  await page.getByRole('button', { name: 'Save card' }).click();
-  const reordered = await download();
-  assert.deepEqual(reordered.data.pages[1].items.map(card => card.title), ['Set laws', 'Pigeonhole principle']);
-  const grip = back.locator('.card-drag-handle').first();
+  const editSetLaws = page.getByRole('button', { name: 'Edit Set laws', exact: true });
+  await back.locator(editSetLaws).click();
+  const cardEditor = page.getByRole('dialog', { name: 'Edit card', exact: true });
+  assert.equal(await cardEditor.getByRole('button', { name: /^Move (up|down|left|right)$/i }).count(), 0);
+  await cardEditor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const grip = back.locator('.paper-card').filter({ has: editSetLaws }).locator('.card-drag-handle');
   assert.equal(await grip.isVisible(), true);
   assert.equal(await grip.locator('svg').count(), 1);
   await grip.click();

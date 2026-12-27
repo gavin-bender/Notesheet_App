@@ -333,7 +333,6 @@ dialog textarea { resize: vertical; font: .85rem/1.42 ui-monospace, monospace; }
 .category-row input.category-color { width: 42px; padding: 4px; cursor: pointer; }
 .remove-category { color: #a12f3c; }
 .add-category { margin-top: 10px; color: var(--accent-hover); }
-.card-order { display: flex; flex-wrap: wrap; gap: 8px; }
 .danger { margin-right: auto; color: #a12f3c; }
 .field-error { color: #a12f3c; font-size: .84rem; }
 .import-filename { font-size: .84rem; color: var(--muted); overflow-wrap: anywhere; }

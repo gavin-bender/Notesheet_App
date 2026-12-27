@@ -165,31 +165,7 @@ function editCard(from: Side, item?: NotesheetItem): void {
     label('Markdown', body), hint, placement, error);
   const actions = dialogActions(form, 'Save card');
 
-  const columnCards = page.items.filter((card, index) =>
-    getItemColumn(card, index, sheet.settings.columns) === currentColumn);
-  const originalPosition = item ? columnCards.indexOf(item) : -1;
-  const otherCards = columnCards.filter(card => card !== item);
-  let position = originalPosition;
   if (item) {
-    const order = element('div', 'card-order');
-    const moveUp = button('Move up', () => {
-      position--;
-      updateOrderButtons();
-    });
-    const moveDown = button('Move down', () => {
-      position++;
-      updateOrderButtons();
-    });
-    order.append(moveUp, moveDown);
-    form.insertBefore(order, error);
-    function updateOrderButtons() {
-      const sameColumn = side.value === from && Number(column.value) === currentColumn;
-      moveUp.disabled = !sameColumn || position <= 0;
-      moveDown.disabled = !sameColumn || position >= otherCards.length;
-    }
-    side.addEventListener('change', updateOrderButtons);
-    column.addEventListener('change', updateOrderButtons);
-    updateOrderButtons();
     const remove = button('Delete card', () => {
       if (!window.confirm('Delete this card from the sheet?')) return;
       page.items = page.items.filter(card => card !== item);
@@ -218,8 +194,6 @@ function editCard(from: Side, item?: NotesheetItem): void {
       item.updatedAt = Date.now();
       if (target !== from || destinationColumn !== currentColumn) {
         moveSheetCard(page, item.id, destination, sheet.settings.columns, destinationColumn);
-      } else if (position !== originalPosition) {
-        moveSheetCard(page, item.id, page, sheet.settings.columns, currentColumn, otherCards[position]?.id);
       }
     } else {
       destination.items.push(newCard(name, content, destinationColumn, category.value || undefined));
