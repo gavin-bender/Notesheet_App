@@ -1,7 +1,7 @@
 {
   "id": "notesheet",
   "name": "Notesheet",
-  "version": "1.18.1",
+  "version": "1.18.2",
   "minAppVersion": "1.16.2",
   "description": "Organize linked note blocks into two-sided exam sheets and print them as PDFs or handwriting templates.",
   "author": "Gavin Bender",

@@ -1,6 +1,6 @@
 {
   "name": "notesheet",
-  "version": "1.18.1",
+  "version": "1.18.2",
   "description": "Exam Notesheet maker for Obsidian: organize note blocks onto 2-page front/back sheets with two-way sync and print optimization.",
   "main": "main.js",
   "scripts": {
