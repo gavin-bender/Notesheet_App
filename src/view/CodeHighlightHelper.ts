@@ -1,12 +1,17 @@
 import { loadPrism } from 'obsidian';
 
+interface LoadedPrism {
+  languages?: Record<string, unknown>;
+  highlightElement: (element: HTMLElement) => void;
+}
+
 /**
  * Normalizes code block language tags in markdown so that common aliases
  * (such as c++, C++, py, js, ts, etc.) match Obsidian's Prism grammar keys.
  */
 export function normalizeCodeLanguages(content: string): string {
   if (!content) return '';
-  return content.replace(/^```([a-zA-Z0-9#+-]+)/gm, (match, lang) => {
+  return content.replace(/^```([a-zA-Z0-9#+-]+)/gm, (match, lang: string) => {
     const lower = lang.toLowerCase();
     if (lower === 'c++') return '```cpp';
     if (lower === 'c#') return '```csharp';
@@ -25,8 +30,9 @@ export function normalizeCodeLanguages(content: string): string {
  */
 export async function highlightCodeBlocks(container: HTMLElement): Promise<void> {
   try {
-    const Prism = await loadPrism();
-    if (!Prism) return;
+    const loaded: unknown = await loadPrism();
+    if (!loaded || typeof loaded !== 'object' || !('highlightElement' in loaded) || typeof loaded.highlightElement !== 'function') return;
+    const Prism = loaded as LoadedPrism;
 
     // Register common aliases in Prism.languages
     if (Prism.languages) {

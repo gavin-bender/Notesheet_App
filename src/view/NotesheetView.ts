@@ -1,4 +1,4 @@
-import { App, ItemView, WorkspaceLeaf, TFile, Notice, setIcon, Modal, Setting, ViewStateResult } from 'obsidian';
+import { ItemView, WorkspaceLeaf, TFile, Notice, setIcon, ViewStateResult } from 'obsidian';
 import { NotesheetData, NotesheetItem, NotesheetPage, createDefaultNotesheetData } from '../types';
 import { NotesheetStore } from '../storage/NotesheetStore';
 import { SyncManager, NotesheetSyncSubscriber } from '../sync/SyncManager';
@@ -10,6 +10,8 @@ import { CategoryManagerModal } from './CategoryManagerModal';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { fitColumns } from './PageFit';
 import { makeTracePrintPage } from './TracePrint';
+import { markdownNotesheetLeaves, refreshLeafHeader } from '../utils/workspaceLeaf';
+import { onUiAction } from '../utils/uiAction';
 
 export const NOTESHEET_VIEW_TYPE = 'notesheet-view';
 export type PrintMode = 'standard' | 'trace';
@@ -90,10 +92,10 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     return state;
   }
 
-  public async setState(state: any, result?: ViewStateResult): Promise<void> {
+  public async setState(state: unknown, result?: ViewStateResult): Promise<void> {
     await super.setState(state, result ?? { history: false });
 
-    if (state?.file) {
+    if (state && typeof state === 'object' && 'file' in state && typeof state.file === 'string') {
       const file = this.app.vault.getAbstractFileByPath(state.file);
       if (file instanceof TFile) {
         await this.setFile(file);
@@ -101,21 +103,18 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     }
   }
 
-  async onload() {
+  onload(): void {
     super.onload();
     this.syncManager.registerSubscriber(this);
-    window.addEventListener('beforeprint', this.handleBeforePrint);
-    window.addEventListener('afterprint', this.handleAfterPrint);
+    const printWindow = this.containerEl.ownerDocument.defaultView ?? window;
+    this.registerDomEvent(printWindow, 'beforeprint', this.handleBeforePrint);
+    this.registerDomEvent(printWindow, 'afterprint', this.handleAfterPrint);
 
     // Add view action icon to switch to raw markdown if desired
-    this.addAction('file-code', 'Open as markdown', () => {
-      this.openAsMarkdown();
-    });
+    this.addAction('file-code', 'Open as markdown', onUiAction(() => this.openAsMarkdown()));
   }
 
-  async onunload() {
-    window.removeEventListener('beforeprint', this.handleBeforePrint);
-    window.removeEventListener('afterprint', this.handleAfterPrint);
+  onunload(): void {
     this.resetPageFits();
     this.clearCardDrag();
     this.cleanPrintContainer();
@@ -137,20 +136,20 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     this.file = file;
     this.data = await this.store.loadNotesheet(file);
     await this.render();
-    (this.leaf as any).updateHeader?.();
+    refreshLeafHeader(this.leaf);
   }
 
   public onFileRenamed(file: TFile): void {
     this.currentFile = file;
     this.file = file;
-    (this.leaf as any).updateHeader?.();
+    refreshLeafHeader(this.leaf);
   }
 
   public async openAsMarkdown(): Promise<void> {
     if (!this.currentFile) return;
     const file = this.currentFile;
     const leaf = this.leaf;
-    (leaf as any)._notesheetViewMode = 'markdown';
+    markdownNotesheetLeaves.add(leaf);
     await leaf.setViewState({
       type: 'markdown',
       state: { file: file.path },
@@ -234,7 +233,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
         this.data.title = newTitle;
         pagesWrapper.querySelectorAll('.footer-title').forEach(el => el.setText(newTitle));
         await this.saveData();
-        (this.leaf as any).updateHeader?.();
+        refreshLeafHeader(this.leaf);
       },
       onOpenCategoryManager: () => {
         new CategoryManagerModal(this.app, this.data, async () => {
@@ -317,7 +316,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   }
 
   private clearDropIndicator(): void {
-    if (this.dragFrame !== null) cancelAnimationFrame(this.dragFrame);
+    if (this.dragFrame !== null) window.cancelAnimationFrame(this.dragFrame);
     this.dragFrame = null;
     this.hover = null;
     this.dropIndicator?.remove();
@@ -327,7 +326,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   private scheduleDropIndicator(page: HTMLElement, columns: HTMLElement[], x: number, y: number): void {
     this.hover = { page, columns, x, y };
     if (this.dragFrame !== null) return;
-    this.dragFrame = requestAnimationFrame(() => {
+    this.dragFrame = window.requestAnimationFrame(() => {
       this.dragFrame = null;
       if (!this.hover || !this.draggedCard) return;
       const { page, columns, x, y } = this.hover;
@@ -500,7 +499,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     });
     pageSheet.addEventListener('dragend', () => this.clearCardDrag());
 
-    pageSheet.addEventListener('drop', async (e) => {
+    pageSheet.addEventListener('drop', (e) => {
       const dragged = this.draggedCard;
       if (!dragged || e.dataTransfer?.getData(CARD_DRAG_TYPE) !== dragged.id) return;
       e.preventDefault();
@@ -508,7 +507,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       this.clearCardDrag();
       if (this.moveCard(dragged.page, dragged.id, page, column, beforeId)) {
         this.renderPages(container, true);
-        await this.saveData();
+        onUiAction(() => this.saveData())();
       }
     });
 
@@ -714,7 +713,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
     if (!targetPage) return;
 
     const newItem: NotesheetItem = {
-      id: 'item-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+      id: 'item-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       sourceFile: '',
       blockId: '',
       title: 'New Card',
@@ -731,7 +730,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   }
 
   private handleBeforePrint = () => {
-    if (!document.body.querySelector(':scope > .notesheet-print-container')
+    if (!this.containerEl.ownerDocument.body.querySelector(':scope > .notesheet-print-container')
         && this.app.workspace.getActiveViewOfType(NotesheetView) === this) {
       this.setupPrintContainer();
     }
@@ -778,7 +777,9 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
 
   public setupPrintContainer(mode: PrintMode = 'standard'): HTMLElement {
     this.cleanPrintContainer();
-    const printContainer = document.body.createDiv({
+    const printDocument = this.containerEl.ownerDocument;
+    printDocument.documentElement.classList.add('notesheet-printing');
+    const printContainer = printDocument.body.createDiv({
       cls: `print notesheet-print-container notesheet-print-layout paper-${this.data.settings.pageSize} margin-${this.data.settings.margins} density-${this.data.settings.density || 'compact'}`
     });
     printContainer.style.setProperty('--notesheet-font-size', `${this.data.settings.fontSize}pt`);
@@ -797,29 +798,32 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   }
 
   public cleanPrintContainer(): void {
-    document.body.querySelector(':scope > .notesheet-print-container')?.remove();
+    const printDocument = this.containerEl.ownerDocument;
+    printDocument.body.querySelector(':scope > .notesheet-print-container')?.remove();
+    printDocument.documentElement.classList.remove('notesheet-printing');
   }
 
   public printNotesheet(mode: PrintMode = 'standard'): void {
-    if (typeof window.print !== 'function') {
+    const printWindow = this.containerEl.ownerDocument.defaultView ?? window;
+    if (typeof printWindow.print !== 'function') {
       new Notice('Open this notesheet in desktop Obsidian to print or save a PDF.');
       return;
     }
     new Notice(mode === 'trace' ? 'Notesheet: Preparing Trace Print…' : 'Notesheet: Preparing 2-page print & PDF export…');
     this.setupPrintContainer(mode);
 
-    setTimeout(() => {
+    printWindow.setTimeout(() => {
       let cleaned = false;
       const doCleanup = () => {
         if (cleaned) return;
         cleaned = true;
         this.cleanPrintContainer();
-        window.removeEventListener('afterprint', doCleanup);
+        printWindow.removeEventListener('afterprint', doCleanup);
       };
 
-      window.addEventListener('afterprint', doCleanup, { once: true });
-      window.print();
-      setTimeout(doCleanup, 5000);
+      printWindow.addEventListener('afterprint', doCleanup, { once: true });
+      printWindow.print();
+      printWindow.setTimeout(doCleanup, 5000);
     }, 150);
   }
 }

@@ -1,3 +1,4 @@
+import { onUiAction } from '../utils/uiAction';
 import { App, Component, MarkdownRenderer, Notice, TFile, setIcon, Menu } from 'obsidian';
 import { NotesheetItem, NotesheetSettings, NotesheetCategory } from '../types';
 import { SyncManager } from '../sync/SyncManager';
@@ -77,7 +78,7 @@ export class NotesheetCard {
       this.cardEl.addClass('is-editing');
       this.renderEditMode();
       if (focus) {
-        setTimeout(() => {
+        window.setTimeout(() => {
           const titleInput = this.cardEl?.querySelector<HTMLInputElement>('.notesheet-card-title-input');
           if (titleInput) {
             titleInput.focus();
@@ -115,7 +116,7 @@ export class NotesheetCard {
     if (this.isEditing) {
       this.renderEditMode();
       if (this.options.startInEditMode) {
-        setTimeout(() => {
+        window.setTimeout(() => {
           const titleInput = this.cardEl?.querySelector<HTMLInputElement>('.notesheet-card-title-input');
           if (titleInput) {
             titleInput.focus();
@@ -152,14 +153,12 @@ export class NotesheetCard {
     // Optional Category Title Header Banner (if category exists, showCategoryTitles is enabled, and not suppressed by adjacency)
     if (category && this.settings.showCategoryTitles && !this.options.hideCategoryBanner) {
       const banner = this.cardEl.createDiv({ cls: 'notesheet-category-banner' });
-      banner.style.backgroundColor = `${category.color}18`; // 10% opacity tint
-      banner.style.borderColor = category.color;
+      banner.style.setProperty('--notesheet-category-tint', `${category.color}18`);
 
       const dot = banner.createSpan({ cls: 'category-color-dot' });
       dot.style.backgroundColor = category.color;
 
       const title = banner.createSpan({ cls: 'category-banner-title' });
-      title.style.color = category.color;
       renderTextWithIcons(title, category.name);
     }
 
@@ -237,7 +236,7 @@ export class NotesheetCard {
       observer.observe(bodyEl, { childList: true, subtree: true });
     }
 
-    MarkdownRenderer.render(
+    void MarkdownRenderer.render(
       this.app,
       contentToRender,
       bodyEl,
@@ -245,10 +244,10 @@ export class NotesheetCard {
       this.component
     ).then(() => {
       stripCodeActions();
-      requestAnimationFrame(stripCodeActions);
-      setTimeout(stripCodeActions, 50);
+      window.requestAnimationFrame(stripCodeActions);
+      window.setTimeout(stripCodeActions, 50);
       if (bodyEl.isConnected) void highlightCodeBlocks(bodyEl);
-    });
+    }).catch((error: unknown) => console.error('Could not render the Notesheet card:', error));
   }
 
   /**
@@ -318,7 +317,7 @@ export class NotesheetCard {
     }
 
     menu.addItem(item => item.setTitle('Change category').setIcon('tag').onClick(() => {
-      setTimeout(() => {
+      window.setTimeout(() => {
         if (anchor.isConnected) this.openCategoryMenu(anchor);
       }, 0);
     }));
@@ -421,9 +420,7 @@ export class NotesheetCard {
         text: ` Live-linked to "${filename}". Changes will update note.`
       });
       syncInfo.title = `Source note: ${this.item.sourceFile} (Click to open note)`;
-      syncInfo.addEventListener('click', () => {
-        this.openSourceNote();
-      });
+      syncInfo.addEventListener('click', onUiAction(() => this.openSourceNote()));
     }
 
     const textareaToolbar = editWrapper.createDiv({ cls: 'notesheet-card-textarea-toolbar' });
@@ -496,7 +493,7 @@ export class NotesheetCard {
     insertBtn.addEventListener('click', () => {
       const menu = new Menu();
       const pickIcon = (target: HTMLInputElement | HTMLTextAreaElement) => {
-        setTimeout(() => {
+        window.setTimeout(() => {
           if (editWrapper.isConnected) void openIconPickerForElement(this.app, target);
         }, 0);
       };
@@ -504,7 +501,7 @@ export class NotesheetCard {
       menu.addItem(item => item.setTitle('Icon in content').setIcon('sparkles').onClick(() => pickIcon(textarea)));
       menu.addSeparator();
       menu.addItem(item => item.setTitle('Image from vault').setIcon('image').onClick(() => {
-        setTimeout(() => {
+        window.setTimeout(() => {
           if (editWrapper.isConnected) new CardImagePicker(this.app, file => insertImages([file])).open();
         }, 0);
       }));
@@ -529,7 +526,7 @@ export class NotesheetCard {
       if (e.key === 'Enter' && (e.shiftKey || e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         e.stopPropagation();
-        handleSave();
+        void handleSave();
         return;
       }
 
@@ -537,14 +534,14 @@ export class NotesheetCard {
       if (el === titleInput && e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         e.stopPropagation();
-        handleSave();
+        void handleSave();
         return;
       }
 
       // Cmd+I / Ctrl+I to open icon picker
       if ((e.metaKey || e.ctrlKey) && (e.key === 'i' || e.key === 'I')) {
         e.preventDefault();
-        if (el !== textarea || !importingImages) openIconPickerForElement(this.app, el);
+        if (el !== textarea || !importingImages) void openIconPickerForElement(this.app, el);
       }
     };
 
@@ -552,7 +549,7 @@ export class NotesheetCard {
       const cursor = el.selectionStart ?? el.value.length;
       const textBefore = el.value.substring(0, cursor);
       if (textBefore.endsWith('::')) {
-        openIconPickerForElement(this.app, el);
+        void openIconPickerForElement(this.app, el);
       }
     };
 
@@ -617,9 +614,9 @@ export class NotesheetCard {
       this.renderViewMode();
     };
 
-    saveBtn.addEventListener('click', handleSave);
+    saveBtn.addEventListener('click', onUiAction(handleSave));
 
-    setTimeout(() => {
+    window.setTimeout(() => {
       if (this.item.title === 'New Card' || !this.item.title) {
         titleInput.focus();
         titleInput.select();

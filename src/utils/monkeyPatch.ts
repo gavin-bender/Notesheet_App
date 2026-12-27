@@ -1,8 +1,9 @@
 import { WorkspaceLeaf, TFile, OpenViewState } from 'obsidian';
 import type NotesheetPlugin from '../main';
+import { markdownNotesheetLeaves } from './workspaceLeaf';
 import { NOTESHEET_VIEW_TYPE, NotesheetView } from '../view/NotesheetView';
 
-export function around<T extends Record<string, any>>(
+export function around<T extends object>(
   obj: T,
   factories: { [K in keyof T]?: (oldMethod: T[K]) => T[K] }
 ): () => void {
@@ -35,11 +36,11 @@ export function patchWorkspaceLeafOpenFile(plugin: NotesheetPlugin): () => void 
     openFile(oldOpenFile) {
       return async function (this: WorkspaceLeaf, file: TFile, openState?: OpenViewState): Promise<void> {
         if (file instanceof TFile && plugin.store.isNotesheetFile(file)) {
-          delete (this as any)._notesheetViewMode;
+          markdownNotesheetLeaves.delete(this);
 
           // If the leaf is already showing this notesheet, reveal and return
           if (this.view instanceof NotesheetView && this.view.getNotesheetFile()?.path === file.path) {
-            plugin.app.workspace.revealLeaf(this);
+            await plugin.app.workspace.revealLeaf(this);
             return;
           }
 
@@ -57,7 +58,7 @@ export function patchWorkspaceLeafOpenFile(plugin: NotesheetPlugin): () => void 
           return;
         }
 
-        return oldOpenFile.call(this, file, openState);
+        await oldOpenFile.call(this, file, openState);
       };
     }
   });

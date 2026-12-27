@@ -92,7 +92,7 @@ export class PrintPreviewModal extends Modal {
     printBtn.addEventListener('click', () => {
       const mode = printMode();
       this.close();
-      setTimeout(() => this.view.printNotesheet(mode), 100);
+      window.setTimeout(() => this.view.printNotesheet(mode), 100);
     });
 
     // Close Button
@@ -116,7 +116,7 @@ export class PrintPreviewModal extends Modal {
     this.renderPages(printMode());
     this.updateZoom(zoomLabel);
 
-    setTimeout(() => {
+    window.setTimeout(() => {
       this.autoFitZoom(zoomLabel);
     }, 50);
   }

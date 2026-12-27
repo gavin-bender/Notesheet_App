@@ -7,11 +7,13 @@ export class FileExplorerDecorator {
   private observer: MutationObserver | null = null;
   private debouncedUpdate: () => void;
   private isUnloaded = false;
+  private document: Document;
 
   constructor(app: App, store: NotesheetStore) {
     this.app = app;
     this.store = store;
-    this.debouncedUpdate = debounce(this.update.bind(this), 50, true);
+    this.document = activeDocument;
+    this.debouncedUpdate = debounce(() => this.update(), 50, true);
   }
 
   public init(): void {
@@ -41,7 +43,7 @@ export class FileExplorerDecorator {
   public decorateFileExplorer(): void {
     const fileExplorerLeaves = this.app.workspace.getLeavesOfType('file-explorer');
     for (const leaf of fileExplorerLeaves) {
-      const container = (leaf.view as any)?.containerEl as HTMLElement;
+      const container = leaf.view.containerEl;
       if (!container) continue;
 
       const titleEls = container.querySelectorAll<HTMLElement>('.nav-file-title');
@@ -83,7 +85,7 @@ export class FileExplorerDecorator {
    * Decorates items in Quick Switcher and suggestion popups (.suggestion-item)
    */
   public decorateSuggestions(): void {
-    const suggestionEls = document.querySelectorAll<HTMLElement>('.suggestion-item');
+    const suggestionEls = this.document.querySelectorAll<HTMLElement>('.suggestion-item');
     if (suggestionEls.length === 0) return;
 
     suggestionEls.forEach((itemEl) => {
@@ -134,7 +136,7 @@ export class FileExplorerDecorator {
     });
 
     // Observe document body for both sidebar explorer updates and quick switcher popups
-    this.observer.observe(document.body, {
+    this.observer.observe(this.document.body, {
       childList: true,
       subtree: true
     });
@@ -146,9 +148,9 @@ export class FileExplorerDecorator {
 
   private revertAll(): void {
     // Clean up File Explorer tags and restore titles
-    document.querySelectorAll('.notesheet-file-tag, .notesheet-flair').forEach((el) => el.remove());
+    this.document.querySelectorAll('.notesheet-file-tag, .notesheet-flair').forEach((el) => el.remove());
 
-    document.querySelectorAll<HTMLElement>('.nav-file-title-content, .suggestion-title').forEach((el) => {
+    this.document.querySelectorAll<HTMLElement>('.nav-file-title-content, .suggestion-title').forEach((el) => {
       if (el.dataset.originalText) {
         el.textContent = el.dataset.originalText;
         delete el.dataset.originalText;

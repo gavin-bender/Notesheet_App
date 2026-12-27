@@ -1,4 +1,4 @@
-import { App, TFile, normalizePath, Notice } from 'obsidian';
+import { App, TFile, normalizePath } from 'obsidian';
 import { NotesheetData, createDefaultNotesheetData, DEFAULT_CATEGORIES } from '../types';
 
 function ensureFrontAndBack(data: NotesheetData): NotesheetData {
@@ -188,7 +188,7 @@ ${jsonStr}
     }
     const cache = this.app.metadataCache.getFileCache(file);
     if (cache?.frontmatter) {
-      const val = cache.frontmatter.notesheet;
+      const val: unknown = cache.frontmatter.notesheet;
       if (val === true || val === 'true' || val === 'yes') {
         return true;
       }

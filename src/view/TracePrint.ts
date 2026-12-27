@@ -71,12 +71,10 @@ export function makeTracePrintPage(page: HTMLElement): void {
         const top = (line.center + line.height * 0.28 - bounds.top) / scale - borderTop;
         if (left >= right || top < 0 || top >= bounds.height / scale) continue;
 
-        const guide = card.ownerDocument.createElement('span');
-        guide.className = 'notesheet-trace-line';
+        const guide = guides.createSpan({ cls: 'notesheet-trace-line' });
         guide.style.left = `${left}px`;
         guide.style.top = `${top}px`;
         guide.style.width = `${right - left}px`;
-        guides.appendChild(guide);
       }
     }
 

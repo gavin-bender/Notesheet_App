@@ -1,3 +1,4 @@
+import { onUiAction } from '../utils/uiAction';
 import { App, Modal, TFile, Setting, Notice } from 'obsidian';
 import { BlockManager } from '../sync/BlockManager';
 import { NotesheetItem } from '../types';
@@ -58,7 +59,7 @@ export class BlockPickerModal extends Modal {
 
     const blocksContainer = contentEl.createDiv({ cls: 'notesheet-picker-blocks' });
 
-    selectEl.addEventListener('change', async () => {
+    selectEl.addEventListener('change', onUiAction(async () => {
       const selection = ++this.selectionVersion;
       blocksContainer.empty();
       const file = this.app.vault.getAbstractFileByPath(selectEl.value);
@@ -71,7 +72,7 @@ export class BlockPickerModal extends Modal {
         if (selection === this.selectionVersion) new Notice('Could not read "' + file.basename + '".');
         console.error('Could not read the Notesheet source note:', error);
       }
-    });
+    }));
   }
 
   private renderBlocks(file: TFile, source: string, container: HTMLElement): void {
@@ -92,7 +93,7 @@ export class BlockPickerModal extends Modal {
       topBar.createEl('strong', { text: title });
 
       if (blk.blockId) {
-        topBar.createEl('span', { text: `^${blk.blockId}`, cls: 'notesheet-badge' });
+        topBar.createSpan({ text: `^${blk.blockId}`, cls: 'notesheet-badge' });
       }
 
       const snippetEl = cardEl.createEl('pre', { cls: 'notesheet-picker-snippet' });
@@ -103,7 +104,7 @@ export class BlockPickerModal extends Modal {
         cls: 'mod-cta'
       });
 
-      addBtn.addEventListener('click', async () => {
+      addBtn.addEventListener('click', onUiAction(async () => {
         if (this.linking) return;
         this.linking = true;
         addBtn.disabled = true;
@@ -130,7 +131,7 @@ export class BlockPickerModal extends Modal {
           addBtn.disabled = false;
           this.linking = false;
         }
-      });
+      }));
     }
   }
 

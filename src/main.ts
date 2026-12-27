@@ -2,8 +2,7 @@ import { App, Plugin, MarkdownView, Editor, TFile, Notice, WorkspaceLeaf, Modal,
 import {
   PluginSettings,
   DEFAULT_PLUGIN_SETTINGS,
-  NotesheetItem,
-  NotesheetData
+  NotesheetItem
 } from './types';
 import { NotesheetStore } from './storage/NotesheetStore';
 import { loadNotesheetSettings } from './storage/PluginSettings';
@@ -13,6 +12,8 @@ import { NotesheetView, NOTESHEET_VIEW_TYPE } from './view/NotesheetView';
 import { NotesheetSettingTab } from './settings/SettingsTab';
 import { patchWorkspaceLeafOpenFile } from './utils/monkeyPatch';
 import { FileExplorerDecorator } from './view/FileExplorerDecorator';
+import { markdownNotesheetLeaves } from './utils/workspaceLeaf';
+import { onUiAction } from './utils/uiAction';
 
 export default class NotesheetPlugin extends Plugin {
   public settings: PluginSettings;
@@ -38,7 +39,7 @@ export default class NotesheetPlugin extends Plugin {
     // Register .notesheet file extension
     try {
       this.registerExtensions(['notesheet'], NOTESHEET_VIEW_TYPE);
-    } catch (e) {
+    } catch {
       // Ignore if already registered
     }
 
@@ -111,7 +112,7 @@ export default class NotesheetPlugin extends Plugin {
           await this.saveSettings();
 
           const activeLeaf = this.app.workspace.getActiveViewOfType(MarkdownView)?.leaf;
-          if (activeLeaf && (activeLeaf as any)._notesheetViewMode !== 'markdown') {
+          if (activeLeaf && !markdownNotesheetLeaves.has(activeLeaf)) {
             await activeLeaf.setViewState({
               type: NOTESHEET_VIEW_TYPE,
               state: { file: file.path },
@@ -129,14 +130,14 @@ export default class NotesheetPlugin extends Plugin {
           leaf.view instanceof MarkdownView &&
           leaf.view.file &&
           this.store.isNotesheetFile(leaf.view.file) &&
-          (leaf as any)._notesheetViewMode !== 'markdown'
+          !markdownNotesheetLeaves.has(leaf)
         ) {
           const file = leaf.view.file;
-          leaf.setViewState({
+          onUiAction(() => leaf.setViewState({
             type: NOTESHEET_VIEW_TYPE,
             state: { file: file.path },
             active: leaf === this.app.workspace.getActiveViewOfType(MarkdownView)?.leaf
-          });
+          }))();
         }
       });
     });
@@ -159,7 +160,7 @@ export default class NotesheetPlugin extends Plugin {
               .setTitle('Open in Notesheet View')
               .setIcon('file-spreadsheet')
               .onClick(async () => {
-                delete (view.leaf as any)._notesheetViewMode;
+                markdownNotesheetLeaves.delete(view.leaf);
                 await view.leaf.setViewState({
                   type: NOTESHEET_VIEW_TYPE,
                   state: { file: file.path },
@@ -209,7 +210,7 @@ export default class NotesheetPlugin extends Plugin {
               .setIcon('file-code')
               .onClick(async () => {
                 const targetLeaf = leaf || this.app.workspace.getLeaf(false);
-                (targetLeaf as any)._notesheetViewMode = 'markdown';
+                markdownNotesheetLeaves.add(targetLeaf);
                 await targetLeaf.setViewState({
                   type: 'markdown',
                   state: { file: file.path },
@@ -247,27 +248,21 @@ export default class NotesheetPlugin extends Plugin {
           this.app.workspace.getActiveViewOfType(MarkdownView)?.leaf;
         if (!activeLeaf) return false;
 
-        const currentFile =
-          (activeLeaf.view as any)?.file ||
-          (activeLeaf.view as any)?.getNotesheetFile?.();
+        const currentFile = activeLeaf.view instanceof NotesheetView || activeLeaf.view instanceof MarkdownView
+          ? activeLeaf.view.file
+          : null;
         if (!currentFile || !this.store.isNotesheetFile(currentFile)) return false;
 
         if (!checking) {
-          if (activeLeaf.view.getViewType() === NOTESHEET_VIEW_TYPE) {
-            (activeLeaf as any)._notesheetViewMode = 'markdown';
-            activeLeaf.setViewState({
-              type: 'markdown',
-              state: { file: currentFile.path },
-              active: true
-            });
-          } else {
-            delete (activeLeaf as any)._notesheetViewMode;
-            activeLeaf.setViewState({
-              type: NOTESHEET_VIEW_TYPE,
-              state: { file: currentFile.path },
-              active: true
-            });
-          }
+          const openMarkdown = activeLeaf.view instanceof NotesheetView;
+          if (openMarkdown) markdownNotesheetLeaves.add(activeLeaf);
+          else markdownNotesheetLeaves.delete(activeLeaf);
+
+          onUiAction(() => activeLeaf.setViewState({
+            type: openMarkdown ? 'markdown' : NOTESHEET_VIEW_TYPE,
+            state: { file: currentFile.path },
+            active: true
+          }))();
         }
         return true;
       }
@@ -367,7 +362,7 @@ export default class NotesheetPlugin extends Plugin {
 
     // Create item
     const newItem: NotesheetItem = {
-      id: 'item-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+      id: 'item-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       sourceFile: file.path,
       blockId: extraction.blockId,
       title: extraction.inferredTitle,
@@ -422,7 +417,7 @@ export default class NotesheetPlugin extends Plugin {
       leaf = this.app.workspace.getLeaf('split', 'vertical');
       await leaf.setViewState({ type: NOTESHEET_VIEW_TYPE, active: true, state: { file: file.path } });
     } else {
-      this.app.workspace.revealLeaf(leaf);
+      await this.app.workspace.revealLeaf(leaf);
       const view = leaf.view as NotesheetView;
       await view.setFile(file);
     }
@@ -452,15 +447,14 @@ export default class NotesheetPlugin extends Plugin {
       await this.saveSettings();
       return allSheets[0];
     } else if (allSheets.length > 1) {
-      return new Promise((resolve) => {
-        new SelectNotesheetModal(this.app, allSheets, async (selectedFile) => {
-          if (selectedFile) {
-            this.settings.activeNotesheetPath = selectedFile.path;
-            await this.saveSettings();
-          }
-          resolve(selectedFile);
-        }).open();
+      const selectedFile = await new Promise<TFile | null>((resolve) => {
+        new SelectNotesheetModal(this.app, allSheets, resolve).open();
       });
+      if (selectedFile) {
+        this.settings.activeNotesheetPath = selectedFile.path;
+        await this.saveSettings();
+      }
+      return selectedFile;
     }
 
     // None exist yet: create default
@@ -468,16 +462,17 @@ export default class NotesheetPlugin extends Plugin {
   }
 
   public async promptCreateNewNotesheet(): Promise<TFile | null> {
-    return new Promise((resolve) => {
-      new CreateNotesheetModal(this.app, this.settings.defaultFolder, async (title, folder) => {
-        const file = await this.store.createNotesheet(folder, title);
-        this.settings.activeNotesheetPath = file.path;
-        await this.saveSettings();
-        await this.openNotesheetFile(file);
-        new Notice(`Created exam notesheet: "${file.basename}"`);
-        resolve(file);
-      }).open();
+    const input = await new Promise<{ title: string; folder: string } | null>((resolve) => {
+      new CreateNotesheetModal(this.app, this.settings.defaultFolder, resolve).open();
     });
+    if (!input) return null;
+
+    const file = await this.store.createNotesheet(input.folder, input.title);
+    this.settings.activeNotesheetPath = file.path;
+    await this.saveSettings();
+    await this.openNotesheetFile(file);
+    new Notice(`Created exam notesheet: "${file.basename}"`);
+    return file;
   }
 }
 
@@ -501,7 +496,7 @@ class SelectNotesheetModal extends Modal {
       const itemEl = contentEl.createDiv({ cls: 'notesheet-picker-card' });
       itemEl.addClass('notesheet-picker-target');
       itemEl.createEl('strong', { text: f.basename.replace('.notesheet', '') });
-      itemEl.createEl('div', { text: f.path, cls: 'notesheet-badge' });
+      itemEl.createDiv({ text: f.path, cls: 'notesheet-badge' });
 
       itemEl.addEventListener('click', () => {
         this.selected = true;
@@ -520,9 +515,10 @@ class SelectNotesheetModal extends Modal {
 
 class CreateNotesheetModal extends Modal {
   private folder: string;
-  private onSubmit: (title: string, folder: string) => void;
+  private onSubmit: (input: { title: string; folder: string } | null) => void;
+  private submitted = false;
 
-  constructor(app: App, defaultFolder: string, onSubmit: (title: string, folder: string) => void) {
+  constructor(app: App, defaultFolder: string, onSubmit: (input: { title: string; folder: string } | null) => void) {
     super(app);
     this.folder = defaultFolder;
     this.onSubmit = onSubmit;
@@ -562,13 +558,15 @@ class CreateNotesheetModal extends Modal {
           .setCta()
           .onClick(() => {
             if (!title) title = 'Exam Notesheet';
-            this.onSubmit(title, this.folder);
+            this.submitted = true;
+            this.onSubmit({ title, folder: this.folder });
             this.close();
           });
       });
   }
 
   onClose() {
+    if (!this.submitted) this.onSubmit(null);
     this.contentEl.empty();
   }
 }

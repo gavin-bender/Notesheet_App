@@ -1,3 +1,4 @@
+import { onUiAction } from '../utils/uiAction';
 import { setIcon } from 'obsidian';
 import { NotesheetData } from '../types';
 
@@ -6,7 +7,7 @@ export type PageView = 'both' | SheetSide;
 
 export interface ToolbarCallbacks {
   onSettingChange: () => Promise<void>;
-  onAddCard: (side: SheetSide) => void;
+  onAddCard: (side: SheetSide) => Promise<void>;
   onOpenPicker: (side: SheetSide) => void;
   onPrintPreview: () => void;
   onSyncAll: () => Promise<void>;
@@ -32,10 +33,10 @@ export class NotesheetToolbar {
       value: this.data.title || 'Exam Notesheet',
       attr: { 'aria-label': 'Notesheet title' }
     });
-    title.addEventListener('change', async () => {
+    title.addEventListener('change', onUiAction(async () => {
       title.value = title.value.trim() || 'Exam Notesheet';
       await this.callbacks.onTitleChange(title.value);
-    });
+    }));
 
     const actions = toolbar.createDiv({ cls: 'notesheet-toolbar-actions', attr: { 'aria-label': 'Notesheet actions' } });
     const toolbarId = ++nextToolbarId;
@@ -102,10 +103,10 @@ export class NotesheetToolbar {
     };
     updateDestination();
 
-    const addToPage = (callback: (side: SheetSide) => void) => {
+    const addToPage = (callback: (side: SheetSide) => void | Promise<void>) => {
       const side = this.pageView === 'both' ? destination : this.pageView;
       closePanel(true);
-      callback(side);
+      return callback(side);
     };
     panelAction(add.panel, 'New card', 'plus', () => addToPage(this.callbacks.onAddCard));
     panelAction(add.panel, 'Import from note', 'file-input', () => addToPage(this.callbacks.onOpenPicker));
@@ -202,10 +203,10 @@ function selectField<T extends string | number>(
     select.createEl('option', { text, value: String(value) });
   }
   select.value = String(selected);
-  select.addEventListener('change', async () => {
+  select.addEventListener('change', onUiAction(async () => {
     const option = options[select.selectedIndex];
     if (option) await onChange(option[0]);
-  });
+  }));
   return select;
 }
 
@@ -219,7 +220,7 @@ function checkboxField(
   const checkbox = field.createEl('input', { type: 'checkbox' });
   checkbox.checked = checked;
   field.createSpan({ text: label });
-  checkbox.addEventListener('change', () => onChange(checkbox.checked));
+  checkbox.addEventListener('change', onUiAction(() => onChange(checkbox.checked)));
 }
 
 function panelAction(
@@ -231,6 +232,6 @@ function panelAction(
   const button = parent.createEl('button', { cls: 'notesheet-panel-action', attr: { type: 'button' } });
   setIcon(button.createSpan(), icon);
   button.createSpan({ text: label });
-  button.addEventListener('click', action);
+  button.addEventListener('click', onUiAction(action));
   return button;
 }

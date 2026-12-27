@@ -1,4 +1,5 @@
-import { App, FuzzySuggestModal, getIcon, getIconIds } from 'obsidian';
+import { App, FuzzyMatch, FuzzySuggestModal, getIcon, getIconIds } from 'obsidian';
+import { getIconShortcodesApi, getSelectedIconId } from './IconShortcodesApi';
 
 /**
  * Common Lucide & academic/exam icons available in Obsidian
@@ -107,7 +108,7 @@ export class FallbackIconPickerModal extends FuzzySuggestModal<string> {
     return `:luc_${item}: ${item}`;
   }
 
-  renderSuggestion(item: any, el: HTMLElement): void {
+  renderSuggestion(item: FuzzyMatch<string>, el: HTMLElement): void {
     el.empty();
     el.addClass('notesheet-icon-suggest-item');
 
@@ -135,12 +136,12 @@ export async function openIconPickerForElement(
   target: HTMLInputElement | HTMLTextAreaElement
 ): Promise<void> {
   // 1. Check if user's "Icon Shortcodes" plugin is active and provides getIconFromUser
-  if (typeof window !== 'undefined' && (window as any).IconSCAPIv0?.getIconFromUser) {
+  const api = getIconShortcodesApi(target.ownerDocument.defaultView);
+  if (typeof api?.getIconFromUser === 'function') {
     try {
-      const api = (window as any).IconSCAPIv0;
       const result = await api.getIconFromUser();
       if (result) {
-        const rawId = typeof result === 'string' ? result : (result.id || result.name);
+        const rawId = getSelectedIconId(result);
         if (rawId) {
           const formatted = rawId.startsWith(':') && rawId.endsWith(':') ? `${rawId} ` : `:${rawId}: `;
           insertAtCursor(target, formatted);

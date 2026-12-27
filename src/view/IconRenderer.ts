@@ -1,4 +1,5 @@
 import { getIcon } from 'obsidian';
+import { getIconShortcodesApi } from './IconShortcodesApi';
 
 /**
  * Common emoji shortcodes fallback map
@@ -70,8 +71,8 @@ export function renderTextWithIcons(container: HTMLElement, text: string): void 
     }
 
     // 2. Try window.IconSCAPIv0 (Icon Shortcodes plugin API)
-    if (!rendered && typeof window !== 'undefined' && (window as any).IconSCAPIv0) {
-      const api = (window as any).IconSCAPIv0;
+    const api = getIconShortcodesApi(container.ownerDocument.defaultView);
+    if (!rendered && api) {
       try {
         const idToTry = api.hasIcon && api.hasIcon(shortcode)
           ? shortcode
@@ -93,7 +94,7 @@ export function renderTextWithIcons(container: HTMLElement, text: string): void 
           }
 
           if (!rendered && api.getSVGIcon) {
-            api.getSVGIcon(idToTry).then((svgEl: any) => {
+            void api.getSVGIcon(idToTry).then((svgEl) => {
               if (svgEl) {
                 iconSpan.empty();
                 if (typeof svgEl === 'string') {
@@ -102,7 +103,7 @@ export function renderTextWithIcons(container: HTMLElement, text: string): void 
                   iconSpan.appendChild(svgEl);
                 }
               }
-            });
+            }).catch(() => iconSpan.setText(`:${shortcode}:`));
             rendered = true;
           }
         }

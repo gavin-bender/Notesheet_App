@@ -9,7 +9,7 @@ export function isImageFile(filename: string): boolean {
 }
 
 export async function importCardImage(app: App, image: File, sourcePath: string): Promise<TFile> {
-  const filename = image.name.replace(/[\\/:*?"<>|#^\[\]]/g, '-');
+  const filename = image.name.replace(/[\\/:*?"<>|#^[\]]/g, '-');
   const data = await image.arrayBuffer();
   if (app.fileManager.getAvailablePathForAttachment) {
     const path = await app.fileManager.getAvailablePathForAttachment(filename, sourcePath);

@@ -1,4 +1,5 @@
-import { App, Modal, Setting, Notice } from 'obsidian';
+import { onUiAction } from '../utils/uiAction';
+import { App, Modal, Notice } from 'obsidian';
 import { NotesheetCategory, NotesheetData } from '../types';
 
 const COLOR_PRESETS = [
@@ -51,10 +52,10 @@ export class CategoryManagerModal extends Modal {
         value: cat.color
       });
       colorInput.title = 'Choose custom color';
-      colorInput.addEventListener('change', async () => {
+      colorInput.addEventListener('change', onUiAction(async () => {
         cat.color = colorInput.value;
         await this.onSave();
-      });
+      }));
 
       // Name input
       const nameInput = row.createEl('input', {
@@ -62,10 +63,10 @@ export class CategoryManagerModal extends Modal {
         cls: 'category-name-input',
         value: cat.name
       });
-      nameInput.addEventListener('change', async () => {
+      nameInput.addEventListener('change', onUiAction(async () => {
         cat.name = nameInput.value.trim() || 'Untitled Category';
         await this.onSave();
-      });
+      }));
 
       // Color presets palette
       const palette = row.createDiv({ cls: 'category-color-presets' });
@@ -73,11 +74,11 @@ export class CategoryManagerModal extends Modal {
         const swatch = palette.createSpan({ cls: 'color-swatch' });
         swatch.style.backgroundColor = preset.color;
         swatch.title = preset.name;
-        swatch.addEventListener('click', async () => {
+        swatch.addEventListener('click', onUiAction(async () => {
           cat.color = preset.color;
           colorInput.value = preset.color;
           await this.onSave();
-        });
+        }));
       }
 
       // Delete button
@@ -86,7 +87,7 @@ export class CategoryManagerModal extends Modal {
         cls: 'notesheet-btn-icon btn-danger delete-cat-btn'
       });
       delBtn.title = 'Delete category';
-      delBtn.addEventListener('click', async () => {
+      delBtn.addEventListener('click', onUiAction(async () => {
         this.data.categories = this.data.categories.filter(c => c.id !== cat.id);
         // Clear category from cards that had this category
         for (const page of this.data.pages) {
@@ -98,7 +99,7 @@ export class CategoryManagerModal extends Modal {
         }
         await this.onSave();
         this.render();
-      });
+      }));
     }
 
     // Add New Category Section
@@ -142,9 +143,10 @@ export class CategoryManagerModal extends Modal {
       this.render();
     };
 
-    addBtn.addEventListener('click', handleAdd);
+    const addCategory = onUiAction(handleAdd);
+    addBtn.addEventListener('click', addCategory);
     newNameInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleAdd();
+      if (e.key === 'Enter') addCategory();
     });
   }
 
