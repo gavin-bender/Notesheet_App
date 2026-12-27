@@ -103,7 +103,7 @@ The install needs three files:
 
 ## EECS 203 web edition
 
-The browser app opens directly from a static site. Create a sheet, add cards to the front and back, and enter Markdown or LaTeX in each card. Drag cards between columns and sides. The card editor also has controls to change side, column, and order without dragging.
+The browser app opens directly from a static site. Create a sheet, add cards to the front and back, and enter Markdown or LaTeX in each card. Drag a card by its grip. The insertion line shows where it will land, when you move it between columns or sides. The card editor also has controls to change side, column, and order without dragging.
 
 - **Import** opens an existing `.notesheet.md` as a new editable sheet. Text from linked cards comes with the sheet as a standalone copy. Vault links, attachments, and live sync are specific to the Obsidian plugin.
 - **Import** also opens ordinary Markdown files. Pick the blocks you want and choose a side to add them to the current sheet.

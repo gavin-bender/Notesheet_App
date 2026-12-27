@@ -163,6 +163,7 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 .paper-stage { overflow: auto; display: flex; justify-content: safe center; padding: 1px 1px 6px; }
 
 .sheet-paper {
+  position: relative;
   flex: none;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -220,6 +221,20 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 .paper-card-body .katex { font-size: 1.11em; }
 .paper-card-body .katex-display { overflow: auto hidden; }
 .paper-card-body a { color: #43348a; }
+.card-drag-handle {
+  float: left;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 17px;
+  margin: -1px 3px 0 -3px;
+  color: var(--muted);
+  border-radius: 3px;
+  cursor: grab;
+}
+.card-drag-handle .paper-icon { width: 14px; height: 14px; pointer-events: none; }
+.card-drag-handle:hover { color: var(--accent); background: #eee9f9; }
+.card-drag-handle:active { cursor: grabbing; }
 .card-edit {
   position: absolute;
   top: 1px;
@@ -233,18 +248,16 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 .paper-card:is(:hover, :focus-within) .card-edit { opacity: 1; }
 @media (hover: none) { .card-edit { opacity: 1; } }
 
-.drag-active .paper-grid { min-height: 100%; align-items: stretch; }
-.drag-active .paper-column { display: flex; flex-direction: column; outline: 1px dashed #c7bfdc; }
 .dragging { opacity: .4; }
-.drop-before::after, .drop-end::after {
-  content: "";
+.paper-drop-indicator {
   position: absolute;
+  z-index: 3;
   height: 3px;
-  inset: -4px 0 auto;
   border-radius: 3px;
   background: var(--accent);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
-.drop-end::after { inset: auto 0 0; }
 .paper-empty {
   position: absolute;
   inset: 0;
@@ -305,7 +318,7 @@ dialog textarea { resize: vertical; font: .85rem/1.42 ui-monospace, monospace; }
 
 @media print {
   html, body { margin: 0; padding: 0; background: #fff; }
-  .app-header, .message, .page-panel-header, .paper-empty, .card-edit, dialog { display: none !important; }
+  .app-header, .message, .page-panel-header, .paper-empty, .card-edit, .card-drag-handle, .paper-drop-indicator, dialog { display: none !important; }
   .workspace, .page-list, .page-panel, .paper-stage { display: block; margin: 0; padding: 0; max-width: none; overflow: visible; }
   .page-panel:not(:last-child) { break-after: page; }
   .sheet-paper { zoom: 1 !important; border-radius: 0; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }

@@ -1,8 +1,9 @@
 import type { NotesheetData, NotesheetItem, NotesheetSettings } from '../types';
-import { getItemColumn } from '../view/CardPlacement';
+import { getCardDropPlacement, getItemColumn } from '../view/CardPlacement';
 import { cardDisplayContent, cleanCardTitle } from '../view/CardText';
 import { fitColumns } from '../view/PageFit';
 import { button, element } from './dom';
+import { makeIcon } from './icons';
 import { renderIconText, renderMarkdown } from './markdown';
 import { sideNames, sides } from './sheets';
 import type { Side } from './sheets';
@@ -13,6 +14,7 @@ interface PageActions {
   move(from: Side, id: string, to: Side, column: number, before?: string): void;
 }
 
+const cardDragType = 'application/x-notesheet-card';
 const margins = { tight: '0.2in', compact: '0.3in', normal: '0.5in' };
 
 function makeCard(
@@ -22,6 +24,12 @@ function makeCard(
   const card = element('article', 'paper-card');
   card.dataset.cardId = item.id;
   card.draggable = true;
+  const handle = element('span', 'card-drag-handle');
+  handle.title = 'Drag to move this card';
+  handle.setAttribute('aria-hidden', 'true');
+  const grip = makeIcon('grip-vertical');
+  if (grip) handle.append(grip);
+  card.append(handle);
   const category = sheet.categories.find(entry => entry.id === item.categoryId);
   const accent = category?.color ?? item.color;
   if (accent) card.style.setProperty('--card-accent', accent);
@@ -46,7 +54,7 @@ function makeCard(
   }
   card.append(edit);
   card.addEventListener('click', event => {
-    if (event.target instanceof Element && !event.target.closest('a, button') && !window.getSelection()?.toString()) {
+    if (event.target instanceof Element && !event.target.closest('a, button, .card-drag-handle') && !window.getSelection()?.toString()) {
       actions.edit(side, item);
     }
   });
@@ -55,15 +63,44 @@ function makeCard(
 
 export function renderPages(container: HTMLElement, sheet: NotesheetData, actions: PageActions): void {
   container.replaceChildren();
-  let dragged: { side: Side; item: NotesheetItem } | undefined;
-  let indicator: HTMLElement | undefined;
+  let dragged: { side: Side; item: NotesheetItem; card: HTMLElement } | undefined;
+  let hover: { paper: HTMLElement; columns: HTMLElement[]; x: number; y: number } | undefined;
+  let frame: number | undefined;
+  const indicator = element('div', 'paper-drop-indicator');
+  indicator.setAttribute('aria-hidden', 'true');
   const settings = sheet.settings;
   const paper = settings.pageSize === 'a4' ? ['210mm', '297mm'] : ['8.5in', '11in'];
   const [width, height] = settings.orientation === 'landscape' ? paper.reverse() : paper;
 
-  function clearIndicator() {
-    indicator?.classList.remove('drop-before', 'drop-end');
-    indicator = undefined;
+  function clearIndicator(): void {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    hover = undefined;
+    indicator.remove();
+  }
+
+  function finishDrag(): void {
+    dragged?.card.classList.remove('dragging');
+    dragged = undefined;
+    clearIndicator();
+    container.classList.remove('drag-active');
+  }
+
+  function showDropPlacement(paper: HTMLElement, columns: HTMLElement[], x: number, y: number): void {
+    hover = { paper, columns, x, y };
+    if (frame !== undefined) return;
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      if (!dragged || !hover) return;
+      const { paper, columns, x, y } = hover;
+      const { columnBounds, markerY } = getCardDropPlacement(columns, x, y, dragged.card);
+      const bounds = paper.getBoundingClientRect();
+      // Viewport coordinates include the paper zoom and fit-to-page zoom.
+      indicator.style.left = `${(columnBounds.left - bounds.left) / bounds.width * 100}%`;
+      indicator.style.width = `${columnBounds.width / bounds.width * 100}%`;
+      indicator.style.top = `${(markerY - bounds.top) / bounds.height * 100}%`;
+      if (indicator.parentElement !== paper) paper.append(indicator);
+    });
   }
 
   for (const [sideIndex, side] of sides.entries()) {
@@ -97,35 +134,26 @@ export function renderPages(container: HTMLElement, sheet: NotesheetData, action
     grid.style.gridTemplateColumns = `repeat(${settings.columns}, minmax(0, 1fr))`;
     const columns = Array.from({ length: settings.columns }, () => element('div', 'paper-column'));
 
-    columns.forEach((column, columnIndex) => {
-      const beforeCard = (y: number) => Array.from(column.children).find(node => {
-        if (!(node instanceof HTMLElement) || node.dataset.cardId === dragged?.item.id) return false;
-        const rect = node.getBoundingClientRect();
-        return y < rect.top + rect.height / 2;
-      }) as HTMLElement | undefined;
-
-      column.addEventListener('dragover', event => {
-        if (!dragged) return;
-        event.preventDefault();
-        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    function acceptDrag(event: DragEvent): void {
+      if (!dragged || !event.dataTransfer?.types.includes(cardDragType)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      showDropPlacement(pageEl, columns, event.clientX, event.clientY);
+    }
+    pageEl.addEventListener('dragenter', acceptDrag);
+    pageEl.addEventListener('dragover', acceptDrag);
+    pageEl.addEventListener('dragleave', event => {
+      if (hover?.paper === pageEl && !(event.relatedTarget instanceof Node && pageEl.contains(event.relatedTarget))) {
         clearIndicator();
-        const before = beforeCard(event.clientY);
-        indicator = before ?? column;
-        indicator.classList.add(before ? 'drop-before' : 'drop-end');
-      });
-      column.addEventListener('dragleave', event => {
-        if (event.relatedTarget instanceof Node && column.contains(event.relatedTarget)) return;
-        clearIndicator();
-      });
-      column.addEventListener('drop', event => {
-        if (!dragged) return;
-        event.preventDefault();
-        const before = beforeCard(event.clientY)?.dataset.cardId;
-        const { side: from, item } = dragged;
-        dragged = undefined;
-        clearIndicator();
-        actions.move(from, item.id, side, columnIndex, before);
-      });
+      }
+    });
+    pageEl.addEventListener('drop', event => {
+      if (!dragged || event.dataTransfer?.getData(cardDragType) !== dragged.item.id) return;
+      event.preventDefault();
+      const { column, before } = getCardDropPlacement(columns, event.clientX, event.clientY, dragged.card);
+      const { side: from, item } = dragged;
+      finishDrag();
+      actions.move(from, item.id, side, column, before?.dataset.cardId);
     });
 
     const itemsByColumn: NotesheetItem[][] = columns.map(() => []);
@@ -137,19 +165,14 @@ export function renderPages(container: HTMLElement, sheet: NotesheetData, action
       const repeatedTitle = !!title && neighbors.some(neighbor => cleanCardTitle(neighbor?.title ?? '').toLowerCase() === title);
       const card = makeCard(item, sheet, side, actions, repeatedCategory, repeatedTitle);
       card.addEventListener('dragstart', event => {
-        if (!event.dataTransfer) return;
-        dragged = { side, item };
+        if (event.target !== card || !event.dataTransfer) return;
+        dragged = { side, item, card };
         event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('application/x-notesheet-card', item.id);
+        event.dataTransfer.setData(cardDragType, item.id);
         card.classList.add('dragging');
         container.classList.add('drag-active');
       });
-      card.addEventListener('dragend', () => {
-        dragged = undefined;
-        clearIndicator();
-        card.classList.remove('dragging');
-        container.classList.remove('drag-active');
-      });
+      card.addEventListener('dragend', finishDrag);
       columns[columnIndex].append(card);
     }));
 

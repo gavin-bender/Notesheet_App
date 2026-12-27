@@ -49,7 +49,7 @@ export function openPrintPreview(
     preview.removeAttribute('id');
     delete preview.dataset.view;
     preview.classList.remove('drag-active');
-    preview.querySelectorAll('button, .paper-empty, .card-count').forEach(node => node.remove());
+    preview.querySelectorAll('button, .paper-empty, .card-count, .card-drag-handle, .paper-drop-indicator').forEach(node => node.remove());
     preview.querySelectorAll('[draggable]').forEach(node => node.removeAttribute('draggable'));
     area.replaceChildren(preview);
     const overflow = fitPages(preview, settings, zoom);

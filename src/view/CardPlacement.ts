@@ -48,3 +48,30 @@ export function moveSheetCard(
   }
   return true;
 }
+
+export function getCardDropPlacement(
+  columns: HTMLElement[], x: number, y: number, draggedCard: HTMLElement
+) {
+  const bounds = columns.map(column => column.getBoundingClientRect());
+  const distance = (rect: DOMRect) => Math.max(rect.left - x, x - rect.right, 0);
+  const column = bounds.reduce((closest, rect, index) =>
+    distance(rect) < distance(bounds[closest]) ? index : closest, 0);
+  const columnBounds = bounds[column];
+  const cards = columns[column].children as HTMLCollectionOf<HTMLElement>;
+
+  // Find the first card whose midpoint is below the pointer.
+  let first = 0;
+  let last = cards.length;
+  while (first < last) {
+    const middle = Math.floor((first + last) / 2);
+    const rect = cards[middle].getBoundingClientRect();
+    if (y < (rect.top + rect.bottom) / 2) last = middle;
+    else first = middle + 1;
+  }
+  const before = cards[first] === draggedCard ? cards[first + 1] : cards[first];
+  const previous = cards[first - 1] === draggedCard ? cards[first - 2] : cards[first - 1];
+  const top = before?.getBoundingClientRect().top;
+  const bottom = previous?.getBoundingClientRect().bottom;
+  const markerY = top !== undefined && bottom !== undefined ? (top + bottom) / 2 : top ?? bottom ?? columnBounds.top;
+  return { column, columnBounds, before, markerY };
+}

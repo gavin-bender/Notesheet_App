@@ -207,6 +207,7 @@ try {
   const preview = page.getByRole('dialog', { name: 'Print preview' });
   await preview.waitFor();
   assert.equal(await preview.locator('.sheet-paper').count(), 2);
+  assert.equal(await preview.locator('.card-drag-handle, .paper-drop-indicator').count(), 0);
   assert.equal(await preview.locator('.paper-card-body img').count(), 2);
   await preview.getByRole('button', { name: 'Zoom in' }).click();
   await preview.getByRole('button', { name: 'Fit width' }).click();
@@ -299,19 +300,72 @@ try {
   await page.getByRole('button', { name: 'Save card' }).click();
   const reordered = await download();
   assert.deepEqual(reordered.data.pages[1].items.map(card => card.title), ['Set laws', 'Pigeonhole principle']);
-  if (!useWebKit) {
-    const source = await back.locator('.paper-card').first().boundingBox();
-    await page.mouse.move(source.x + 15, source.y + 8);
+  const grip = back.locator('.card-drag-handle').first();
+  assert.equal(await grip.isVisible(), true);
+  assert.equal(await grip.locator('svg').count(), 1);
+  await grip.click();
+  assert.equal(await page.getByRole('dialog', { name: 'Edit card' }).isVisible(), false);
+
+  const marker = page.locator('#pages .paper-drop-indicator');
+  async function beginDrag(handle) {
+    const box = await handle.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(source.x + 21, source.y + 15, { steps: 4 });
+    await page.mouse.move(x + 10, y + 10, { steps: 5 });
     await page.locator('.drag-active').waitFor();
-    const destination = await front.locator('.paper-column').nth(1).boundingBox();
-    await page.mouse.move(destination.x + 15, destination.y + 24, { steps: 10 });
-    await page.mouse.up();
-    await front.getByRole('button', { name: 'Edit Set laws' }).waitFor();
-    const moved = await download();
-    assert.equal(moved.data.pages[0].items[0].column, 1);
   }
+
+  async function expectMarker(side, column, x, y, expectedY) {
+    await page.mouse.move(x, y, { steps: 10 });
+    await page.waitForFunction(({ side, column, expectedY }) => {
+      const line = document.querySelector(`#pages [data-side="${side}"] .paper-drop-indicator`);
+      if (!line) return false;
+      const bounds = line.getBoundingClientRect();
+      return Math.abs(bounds.left - column.left) < 2
+        && Math.abs(bounds.width - column.width) < 2
+        && Math.abs(bounds.top + bounds.height / 2 - expectedY) < 2;
+    }, { side, column, expectedY });
+  }
+
+  await beginDrag(grip);
+  const empty = await front.locator('.paper-column').nth(1).evaluate(column => column.getBoundingClientRect().toJSON());
+  await expectMarker('front', empty, empty.left + empty.width / 2, empty.top + 50, empty.top);
+  await page.mouse.up();
+  await front.getByRole('button', { name: 'Edit Set laws' }).waitFor();
+  assert.equal(await marker.count(), 0);
+  const moved = await download();
+  assert.equal(moved.data.pages[0].items[0].column, 1);
+
+  await page.getByRole('button', { name: 'Add card to back', exact: true }).click();
+  await page.getByLabel('Card title', { exact: true }).fill('Third card');
+  await page.getByRole('button', { name: 'Save card' }).click();
+  await beginDrag(front.locator('.card-drag-handle').first());
+
+  const target = back.locator('.paper-column').first();
+  const destination = await target.evaluate(column => column.getBoundingClientRect().toJSON());
+  const [first, last] = await target.locator('.paper-card').evaluateAll(cards =>
+    cards.map(card => card.getBoundingClientRect().toJSON()));
+  const centerX = destination.left + destination.width / 2;
+  const gapY = (first.bottom + last.top) / 2;
+  await expectMarker('back', destination, centerX, first.top + 1, first.top);
+  await expectMarker('back', destination, centerX, last.bottom + 45, last.bottom);
+  await expectMarker('back', destination, destination.right + 1, gapY, gapY);
+  await page.mouse.up();
+  await back.getByRole('button', { name: 'Edit Set laws' }).waitFor();
+  assert.equal(await marker.count(), 0);
+  const dropped = await download();
+  assert.deepEqual(dropped.data.pages[1].items.map(card => card.title), ['Pigeonhole principle', 'Set laws', 'Third card']);
+
+  await beginDrag(target.locator('.card-drag-handle').nth(1));
+  const topCard = await target.locator('.paper-card').first().boundingBox();
+  await expectMarker('back', destination, centerX, topCard.y + 1, topCard.y);
+  await page.mouse.up();
+  await target.locator('.paper-card').first().getByRole('button', { name: 'Edit Set laws' }).waitFor();
+  assert.equal(await marker.count(), 0);
+  const reorderedByDrag = await download();
+  assert.deepEqual(reorderedByDrag.data.pages[1].items.map(card => card.title), ['Set laws', 'Pigeonhole principle', 'Third card']);
   await openSettings();
   await page.getByLabel('On this device').selectOption(backup.data.id);
   await title.click();
@@ -372,8 +426,8 @@ try {
   await storageOff.close();
 
   console.log(useWebKit
-    ? 'WebKit checks passed for Trace Print preview, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
-    : 'Chrome checks passed for Trace Print, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, drag and drop, and two-page Letter and A4 PDFs.');
+    ? 'WebKit checks passed for drag handles and precise card placement, Trace Print preview, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
+    : 'Chrome checks passed for drag handles and precise card placement, Trace Print, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and two-page Letter and A4 PDFs.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

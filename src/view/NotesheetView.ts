@@ -9,7 +9,7 @@ import { BlockPickerModal } from './BlockPickerModal';
 import { CategoryManagerModal } from './CategoryManagerModal';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { fitColumns } from './PageFit';
-import { getItemColumn, moveSheetCard } from './CardPlacement';
+import { getCardDropPlacement, getItemColumn, moveSheetCard } from './CardPlacement';
 import { makeTracePrintPage } from './TracePrint';
 import { markdownNotesheetLeaves, refreshLeafHeader } from '../utils/workspaceLeaf';
 import { onUiAction } from '../utils/uiAction';
@@ -36,7 +36,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
   private currentFile: TFile | null = null;
   public file: TFile | null = null;
   private pageView: PageView = 'both';
-  private draggedCard: { page: NotesheetPage; id: string } | null = null;
+  private draggedCard: { page: NotesheetPage; id: string; element: HTMLElement } | null = null;
   private dropIndicator: HTMLElement | null = null;
   private dragFrame: number | null = null;
   private hover: { page: HTMLElement; columns: HTMLElement[]; x: number; y: number } | null = null;
@@ -325,7 +325,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       this.dragFrame = null;
       if (!this.hover || !this.draggedCard) return;
       const { page, columns, x, y } = this.hover;
-      const { columnBounds, markerY } = this.getCardDropPlacement(columns, x, y, this.draggedCard.id);
+      const { columnBounds, markerY } = getCardDropPlacement(columns, x, y, this.draggedCard.element);
       const pageBounds = page.getBoundingClientRect();
       if (!pageBounds.width || !pageBounds.height) return;
       if (!this.dropIndicator) {
@@ -341,31 +341,6 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       if (style.width !== width) style.width = width;
       if (style.top !== top) style.top = top;
     });
-  }
-
-  private getCardDropPlacement(columns: HTMLElement[], x: number, y: number, draggedId: string) {
-    const bounds = columns.map(col => col.getBoundingClientRect());
-    const distance = (rect: DOMRect) => Math.max(rect.left - x, x - rect.right, 0);
-    const column = bounds.reduce((closest, rect, index) =>
-      distance(rect) < distance(bounds[closest]) ? index : closest, 0);
-    const columnBounds = bounds[column];
-    const cards = columns[column].children as HTMLCollectionOf<HTMLElement>;
-
-    // Cards are vertically ordered. Only read the rectangles near the insertion point.
-    let first = 0;
-    let last = cards.length;
-    while (first < last) {
-      const middle = Math.floor((first + last) / 2);
-      const rect = cards[middle].getBoundingClientRect();
-      if (y < (rect.top + rect.bottom) / 2) last = middle;
-      else first = middle + 1;
-    }
-    const before = cards[first]?.dataset.itemId === draggedId ? cards[first + 1] : cards[first];
-    const previous = cards[first - 1]?.dataset.itemId === draggedId ? cards[first - 2] : cards[first - 1];
-    const top = before?.getBoundingClientRect().top;
-    const bottom = previous?.getBoundingClientRect().bottom;
-    const markerY = top !== undefined && bottom !== undefined ? (top + bottom) / 2 : top ?? bottom ?? columnBounds.top;
-    return { column, columnBounds, beforeId: before?.dataset.itemId, markerY };
   }
 
   private moveCard(
@@ -451,7 +426,7 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
         e.preventDefault();
         return;
       }
-      this.draggedCard = { page, id };
+      this.draggedCard = { page, id, element: card };
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData(CARD_DRAG_TYPE, id);
     });
@@ -461,9 +436,9 @@ export class NotesheetView extends ItemView implements NotesheetSyncSubscriber {
       const dragged = this.draggedCard;
       if (!dragged || e.dataTransfer?.getData(CARD_DRAG_TYPE) !== dragged.id) return;
       e.preventDefault();
-      const { column, beforeId } = this.getCardDropPlacement(colContainers, e.clientX, e.clientY, dragged.id);
+      const { column, before } = getCardDropPlacement(colContainers, e.clientX, e.clientY, dragged.element);
       this.clearCardDrag();
-      if (this.moveCard(dragged.page, dragged.id, page, column, beforeId)) {
+      if (this.moveCard(dragged.page, dragged.id, page, column, before?.dataset.itemId)) {
         this.renderPages(container, true);
         onUiAction(() => this.saveData())();
       }
