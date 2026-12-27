@@ -1,4 +1,4 @@
-const MATH = '.math-block, .math-inline, mjx-container, math, .MathJax';
+const MATH = '.math-block, .math-inline, mjx-container, math, .MathJax, .katex';
 const NON_TEXT = `svg, [aria-hidden="true"], ${MATH}`;
 
 interface WritingLine {
@@ -48,16 +48,37 @@ function measureLines(body: HTMLElement): WritingLine[] {
   return lines;
 }
 
+interface TraceLayout {
+  cards: string;
+  body: string;
+  headings: string;
+  spacers: string;
+  empty: string;
+  createGuides(card: HTMLElement): { fragment: DocumentFragment; add: () => HTMLElement };
+}
+
+const obsidianLayout: TraceLayout = {
+  cards: '.notesheet-column > .notesheet-card',
+  body: ':scope > .notesheet-card-body',
+  headings: ':scope > .notesheet-category-banner, :scope > .notesheet-card-header',
+  spacers: '.notesheet-page-header, .notesheet-page-footer',
+  empty: '.notesheet-empty-state',
+  createGuides() {
+    const fragment = createFragment();
+    return { fragment, add: () => fragment.createSpan({ cls: 'notesheet-trace-line' }) };
+  }
+};
+
 /** Replace a fitted print page's content with geometry so exported PDFs contain no source text. */
-export function makeTracePrintPage(page: HTMLElement): void {
-  for (const card of Array.from(page.querySelectorAll<HTMLElement>('.notesheet-column > .notesheet-card'))) {
+export function makeTracePrintPage(page: HTMLElement, layout: TraceLayout = obsidianLayout): void {
+  for (const card of Array.from(page.querySelectorAll<HTMLElement>(layout.cards))) {
     const bounds = card.getBoundingClientRect();
     const style = getComputedStyle(card);
     const width = parseFloat(style.width);
     const height = style.height;
-    const body = card.querySelector<HTMLElement>(':scope > .notesheet-card-body');
+    const body = card.querySelector<HTMLElement>(layout.body);
     const lines = body ? measureLines(body) : [];
-    const guides = createFragment();
+    const guides = layout.createGuides(card);
 
     if (width > 0 && bounds.width > 0) {
       // DOM rectangles include both the print fit's CSS zoom and the preview's transform.
@@ -71,16 +92,14 @@ export function makeTracePrintPage(page: HTMLElement): void {
         const top = (line.center + line.height * 0.28 - bounds.top) / scale - borderTop;
         if (left >= right || top < 0 || top >= bounds.height / scale) continue;
 
-        const guide = guides.createSpan({ cls: 'notesheet-trace-line' });
+        const guide = guides.add();
         guide.style.left = `${left}px`;
         guide.style.top = `${top}px`;
         guide.style.width = `${right - left}px`;
       }
     }
 
-    const headings = Array.from(card.querySelectorAll<HTMLElement>(
-      ':scope > .notesheet-category-banner, :scope > .notesheet-card-header'
-    )).map(el => ({ el, height: getComputedStyle(el).height }));
+    const headings = Array.from(card.querySelectorAll<HTMLElement>(layout.headings)).map(el => ({ el, height: getComputedStyle(el).height }));
     for (const heading of headings) {
       heading.el.style.height = heading.height;
       heading.el.classList.add('notesheet-trace-heading');
@@ -89,14 +108,14 @@ export function makeTracePrintPage(page: HTMLElement): void {
 
     card.style.height = height;
     card.classList.add('notesheet-trace-card');
-    card.replaceChildren(...headings.map(heading => heading.el), guides);
+    card.replaceChildren(...headings.map(heading => heading.el), guides.fragment);
   }
 
   // Reserve the header and footer space from the fitted layout while omitting labels and rules.
-  for (const el of Array.from(page.querySelectorAll<HTMLElement>('.notesheet-page-header, .notesheet-page-footer'))) {
+  for (const el of Array.from(page.querySelectorAll<HTMLElement>(layout.spacers))) {
     el.style.height = getComputedStyle(el).height;
     el.classList.add('notesheet-trace-spacer');
     el.replaceChildren();
   }
-  page.querySelectorAll('.notesheet-empty-state').forEach(el => el.remove());
+  page.querySelectorAll(layout.empty).forEach(el => el.remove());
 }

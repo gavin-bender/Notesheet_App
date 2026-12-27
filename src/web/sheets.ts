@@ -11,9 +11,10 @@ export function newId(): string {
   return crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-');
 }
 
-export function newSheet(title = 'Untitled notesheet'): NotesheetData {
+export function newSheet(title = 'Untitled notesheet', layout?: NotesheetSettings): NotesheetData {
   const sheet = createDefaultNotesheetData(title);
   sheet.id = newId();
+  if (layout) sheet.settings = { ...layout };
   sheet.settings.showSourceLinks = false;
   return sheet;
 }
@@ -54,7 +55,7 @@ function color(value: unknown): string | undefined {
   return typeof value === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value) ? value : undefined;
 }
 
-function readSettings(value: unknown): NotesheetSettings {
+export function readSettings(value: unknown): NotesheetSettings {
   const settings = record(value);
   const defaults = DEFAULT_NOTESHEET_SETTINGS;
   return {

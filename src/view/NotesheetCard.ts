@@ -1,3 +1,4 @@
+import { cardDisplayContent, cleanCardTitle } from './CardText';
 import { onUiAction } from '../utils/uiAction';
 import { App, Component, MarkdownRenderer, Notice, TFile, setIcon, Menu } from 'obsidian';
 import { NotesheetItem, NotesheetSettings, NotesheetCategory } from '../types';
@@ -140,7 +141,7 @@ export class NotesheetCard {
       this.cardEl.querySelectorAll(':scope > .notesheet-category-banner, :scope > .notesheet-card-header')
         .forEach(el => el.remove());
       const body = this.cardEl.querySelector(':scope > .notesheet-card-body');
-      this.renderHeadings(this.cleanFormatting(this.item.title || '', true));
+      this.renderHeadings(cleanCardTitle(this.item.title || '', true));
       if (body) this.cardEl.appendChild(body);
     }
     container.appendChild(this.cardEl);
@@ -177,13 +178,13 @@ export class NotesheetCard {
       this.cardEl.removeClass('has-no-title');
       const titleEl = headerLeft.createSpan({ cls: 'notesheet-card-title' });
       renderTextWithIcons(titleEl, displayTitle);
-      titleEl.title = this.cleanFormatting(displayTitle, false);
+      titleEl.title = cleanCardTitle(displayTitle, false);
     } else {
       this.cardEl.addClass('has-no-title');
     }
 
     const actions = headerEl.createDiv({ cls: 'notesheet-card-actions' });
-    const cardName = this.cleanFormatting(displayTitle, false) || 'untitled card';
+    const cardName = cleanCardTitle(displayTitle, false) || 'untitled card';
     const editBtn = actions.createEl('button', {
       cls: 'notesheet-btn-icon',
       attr: { type: 'button', 'aria-label': `Edit ${cardName}`, title: 'Edit card' }
@@ -206,12 +207,12 @@ export class NotesheetCard {
 
   private renderViewMode(): void {
     this.cardEl.empty();
-    const displayTitle = this.cleanFormatting(this.item.title || '', true);
+    const displayTitle = cleanCardTitle(this.item.title || '', true);
     this.renderHeadings(displayTitle);
 
     // Card Body: Render Markdown (with duplicate title stripped if header already shows it)
     const bodyEl = this.cardEl.createDiv({ cls: 'notesheet-card-body' });
-    const displayContent = this.getDisplayContent(
+    const displayContent = cardDisplayContent(
       this.item.content,
       displayTitle,
       this.settings.showCardTitles
@@ -248,60 +249,6 @@ export class NotesheetCard {
       window.setTimeout(stripCodeActions, 50);
       if (bodyEl.isConnected) void highlightCodeBlocks(bodyEl);
     }).catch((error: unknown) => console.error('Could not render the Notesheet card:', error));
-  }
-
-  /**
-   * Cleans icon shortcodes, markdown markers, and trailing punctuation from titles.
-   */
-  private cleanFormatting(text: string, preserveShortcodes = false): string {
-    if (!text) return '';
-    let res = text
-      .replace(/^#{1,6}\s+/, '')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/\*([^*]+)\*/g, '$1')
-      .replace(/__([^_]+)__/g, '$1')
-      .replace(/_([^_]+)_/g, '$1')
-      .replace(/`([^`]+)`/g, '$1')
-      .replace(/[:\s-]+$/, '')
-      .trim();
-
-    if (!preserveShortcodes) {
-      res = res.replace(/:[a-zA-Z0-9_-]+:\s*/g, '').trim();
-    }
-
-    return res;
-  }
-
-  /**
-   * Strips duplicate leading title lines from the card body when the header displays it.
-   */
-  private getDisplayContent(content: string, title?: string, showTitleHeader = true): string {
-    if (!content) return '';
-    if (!showTitleHeader || !title) return content;
-
-    const lines = content.trimStart().split('\n');
-    if (lines.length <= 1) {
-      return content;
-    }
-    if (/^(?:\$|\\boxed[ \t]*\{)/.test(lines[0]) || lines[0].includes('![')) return content;
-
-    const cleanFirstLine = this.cleanFormatting(lines[0], false).toLowerCase();
-    const cleanTitle = this.cleanFormatting(title, false).toLowerCase();
-
-    if (cleanFirstLine && cleanTitle) {
-      if (
-        cleanFirstLine === cleanTitle ||
-        cleanFirstLine.startsWith(cleanTitle) ||
-        cleanTitle.startsWith(cleanFirstLine)
-      ) {
-        const rest = lines.slice(1).join('\n').trim();
-        if (rest.length > 0) {
-          return rest;
-        }
-      }
-    }
-
-    return content;
   }
 
   private showMenu(menu: Menu, anchor: HTMLButtonElement): void {

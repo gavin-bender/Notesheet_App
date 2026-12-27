@@ -1,14 +1,16 @@
-import type { NotesheetData } from '../types';
-import { newId, readSheet } from './sheets';
+import type { NotesheetData, NotesheetSettings } from '../types';
+import { newId, readSettings, readSheet } from './sheets';
 
 const prefix = 'notesheet:web:sheet:';
 const activeKey = 'notesheet:web:active';
+const defaultsKey = 'notesheet:web:default-layout';
 
 export class LocalSheets {
   readonly sheets = new Map<string, NotesheetData>();
   private readonly revisions = new Map<string, string>();
   readonly unsaved = new Set<string>();
   activeId = '';
+  defaultLayout?: NotesheetSettings;
 
   constructor() {
     try {
@@ -23,6 +25,12 @@ export class LocalSheets {
       }
     } catch (error) {
       console.warn('Browser storage is unavailable.', error);
+    }
+    try {
+      const saved = window.localStorage.getItem(defaultsKey);
+      if (saved) this.defaultLayout = readSettings(JSON.parse(saved));
+    } catch (error) {
+      console.warn('Could not read the default layout.', error);
     }
   }
 
@@ -44,6 +52,17 @@ export class LocalSheets {
       window.localStorage.setItem(activeKey, id);
     } catch {
       // The active sheet still works in memory.
+    }
+  }
+
+  saveDefaultLayout(settings: NotesheetSettings): boolean {
+    try {
+      window.localStorage.setItem(defaultsKey, JSON.stringify(settings));
+      this.defaultLayout = { ...settings };
+      return true;
+    } catch (error) {
+      console.warn('Could not save the default layout.', error);
+      return false;
     }
   }
 

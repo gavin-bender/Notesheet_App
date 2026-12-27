@@ -1,5 +1,6 @@
 import { App, TFile, normalizePath } from 'obsidian';
 import { getNotesheetPayload, serializeNotesheet } from './NotesheetFormat';
+import { cleanCardTitle } from '../view/CardText';
 import { NotesheetData, createDefaultNotesheetData, createDefaultCategories } from '../types';
 
 function ensureFrontAndBack(data: NotesheetData): NotesheetData {
@@ -55,25 +56,11 @@ export class NotesheetStore {
             }
           }
 
-          // Clean up titles of any legacy formatting or icon shortcodes
-          const cleanTitleStr = (t?: string) => {
-            if (!t) return '';
-            return t
-              .replace(/:[a-zA-Z0-9_-]+:\s*/g, '')
-              .replace(/^#{1,6}\s+/, '')
-              .replace(/\*\*([^*]+)\*\*/g, '$1')
-              .replace(/\*([^*]+)\*/g, '$1')
-              .replace(/__([^_]+)__/g, '$1')
-              .replace(/_([^_]+)_/g, '$1')
-              .replace(/`([^`]+)`/g, '$1')
-              .replace(/[:\s-]+$/, '')
-              .trim();
-          };
-
+          // Normalize legacy heading markup while keeping editable icon shortcodes.
           for (const p of parsed.pages) {
             for (const item of p.items) {
               if (item.title) {
-                item.title = cleanTitleStr(item.title);
+                item.title = cleanCardTitle(item.title, true);
               }
             }
           }

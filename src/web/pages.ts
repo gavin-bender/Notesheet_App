@@ -1,8 +1,9 @@
 import type { NotesheetData, NotesheetItem, NotesheetSettings } from '../types';
 import { getItemColumn } from '../view/CardPlacement';
+import { cardDisplayContent, cleanCardTitle } from '../view/CardText';
 import { fitColumns } from '../view/PageFit';
 import { button, element } from './dom';
-import { renderMarkdown } from './markdown';
+import { renderIconText, renderMarkdown } from './markdown';
 import { sideNames, sides } from './sheets';
 import type { Side } from './sheets';
 
@@ -14,23 +15,33 @@ interface PageActions {
 
 const margins = { tight: '0.2in', compact: '0.3in', normal: '0.5in' };
 
-function makeCard(item: NotesheetItem, sheet: NotesheetData, side: Side, actions: PageActions): HTMLElement {
+function makeCard(
+  item: NotesheetItem, sheet: NotesheetData, side: Side, actions: PageActions,
+  repeatedCategory: boolean, repeatedTitle: boolean
+): HTMLElement {
   const card = element('article', 'paper-card');
   card.dataset.cardId = item.id;
   card.draggable = true;
   const category = sheet.categories.find(entry => entry.id === item.categoryId);
   const accent = category?.color ?? item.color;
   if (accent) card.style.setProperty('--card-accent', accent);
-  if (category && sheet.settings.showCategoryTitles) card.append(element('div', 'paper-category', category.name));
-  const name = item.title?.trim();
+  if (category && sheet.settings.showCategoryTitles && !repeatedCategory) {
+    const label = element('div', 'paper-category');
+    label.innerHTML = renderIconText(category.name);
+    card.append(label);
+  }
+  const name = cleanCardTitle(item.title ?? '');
+  const displayTitle = cleanCardTitle(item.title ?? '', true);
   const edit = button('Edit', () => actions.edit(side, item), 'card-edit');
   edit.setAttribute('aria-label', `Edit ${name || 'Markdown card'}`);
-  if (!item.content || (name && sheet.settings.showCardTitles)) {
-    card.append(element('h3', 'paper-card-title', name || 'Untitled card'));
+  if (displayTitle && sheet.settings.showCardTitles && !repeatedTitle) {
+    const heading = element('h3', 'paper-card-title');
+    heading.innerHTML = renderIconText(displayTitle);
+    card.append(heading);
   }
   if (item.content) {
     const body = element('div', 'paper-card-body');
-    body.innerHTML = renderMarkdown(item.content);
+    body.innerHTML = renderMarkdown(cardDisplayContent(item.content, displayTitle, sheet.settings.showCardTitles));
     card.append(body);
   }
   card.append(edit);
@@ -80,7 +91,7 @@ export function renderPages(container: HTMLElement, sheet: NotesheetData, action
     pageEl.classList.toggle('normal-density', settings.density === 'normal');
     const pageHeader = element('div', 'paper-heading');
     pageHeader.append(element('p', 'paper-title', sheet.title));
-    if (settings.showPageNumbers) pageHeader.append(element('span', 'paper-side', sideNames[side]));
+    if (settings.showPageNumbers) pageHeader.append(element('span', 'paper-side', `Page ${sideIndex + 1} · ${sideNames[side]}`));
     const body = element('div', 'paper-body');
     const grid = element('div', 'paper-grid');
     grid.style.gridTemplateColumns = `repeat(${settings.columns}, minmax(0, 1fr))`;
@@ -117,8 +128,14 @@ export function renderPages(container: HTMLElement, sheet: NotesheetData, action
       });
     });
 
-    items.forEach((item, index) => {
-      const card = makeCard(item, sheet, side, actions);
+    const itemsByColumn: NotesheetItem[][] = columns.map(() => []);
+    items.forEach((item, index) => itemsByColumn[getItemColumn(item, index, settings.columns)].push(item));
+    itemsByColumn.forEach((columnItems, columnIndex) => columnItems.forEach((item, row) => {
+      const neighbors = [columnItems[row - 1], itemsByColumn[columnIndex - 1]?.[row]];
+      const title = cleanCardTitle(item.title ?? '').toLowerCase();
+      const repeatedCategory = !!item.categoryId && neighbors.some(neighbor => neighbor?.categoryId === item.categoryId);
+      const repeatedTitle = !!title && neighbors.some(neighbor => cleanCardTitle(neighbor?.title ?? '').toLowerCase() === title);
+      const card = makeCard(item, sheet, side, actions, repeatedCategory, repeatedTitle);
       card.addEventListener('dragstart', event => {
         if (!event.dataTransfer) return;
         dragged = { side, item };
@@ -133,8 +150,8 @@ export function renderPages(container: HTMLElement, sheet: NotesheetData, action
         card.classList.remove('dragging');
         container.classList.remove('drag-active');
       });
-      columns[getItemColumn(item, index, settings.columns)].append(card);
-    });
+      columns[columnIndex].append(card);
+    }));
 
     grid.append(...columns);
     body.append(grid);
@@ -152,7 +169,7 @@ export function renderPages(container: HTMLElement, sheet: NotesheetData, action
   container.classList.remove('drag-active');
 }
 
-export function fitPages(container: HTMLElement, settings: NotesheetSettings): Side[] {
+export function fitPages(container: HTMLElement, settings: NotesheetSettings, previewZoom?: number): Side[] {
   const overflowing: Side[] = [];
   const printing = window.matchMedia('print').matches;
   for (const panel of Array.from(container.querySelectorAll<HTMLElement>('.page-panel'))) {
@@ -161,9 +178,10 @@ export function fitPages(container: HTMLElement, settings: NotesheetSettings): S
     const body = panel.querySelector<HTMLElement>('.paper-body')!;
     const grid = panel.querySelector<HTMLElement>('.paper-grid')!;
     const columns = Array.from(grid.querySelectorAll<HTMLElement>('.paper-column'));
+    if (!printing && !stage.clientWidth) continue;
     if (!printing) {
       const width = parseFloat(getComputedStyle(paper).width);
-      const zoom = String(Math.min(1, Math.max(0.36, (stage.clientWidth - 2) / width)));
+      const zoom = String(previewZoom ?? Math.min(1, Math.max(0.36, (stage.clientWidth - 2) / width)));
       if (paper.style.zoom !== zoom) paper.style.zoom = zoom;
     }
     const { height } = fitColumns(grid, columns, body.clientHeight, settings.autoFitPage !== false);

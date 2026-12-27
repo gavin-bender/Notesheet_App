@@ -4,6 +4,7 @@ import { createDefaultNotesheetData } from '../src/types';
 import { insertAtCursor } from '../src/view/IconPickerHelper';
 import { normalizeCodeLanguages } from '../src/view/CodeHighlightHelper';
 import { NotesheetCard } from '../src/view/NotesheetCard';
+import { cardDisplayContent } from '../src/view/CardText';
 
 let passed = 0;
 let failed = 0;
@@ -110,6 +111,11 @@ assert(serialized.includes('```notesheet-data'), 'Contains codeblock');
 const deserialized = store.deserialize(serialized);
 assert(deserialized.title === 'PHYS 240 Final Exam', `Deserialized title matches: ${deserialized.title}`);
 assert(deserialized.pages.length === 2, 'Deserialized has 2 pages (front & back)');
+
+const iconSheet = createDefaultNotesheetData('Icon round trip');
+iconSheet.pages[0].items.push({ id: 'icon-card', title: 'Sets :luc_arrow_up:', content: 'Set theory' });
+const iconTitle = store.deserialize(store.serialize(iconSheet)).pages[0].items[0].title;
+assert(iconTitle === 'Sets :luc_arrow_up:', 'Preserves trailing icon shortcodes in editable files');
 
 const legacyData = { ...defaultData, pages: [defaultData.pages[0]] };
 for (const legacyContent of [store.serialize(legacyData), JSON.stringify(legacyData)]) {
@@ -259,7 +265,7 @@ assert(autoEditCard.getIsEditing() === true, 'Card with startInEditMode starts i
 
 // An image inserted next to a repeated card title must survive title deduplication.
 const imageContent = 'Test Card ![[Attachments/diagram.png]]\nCaption';
-assert(normalCard.getDisplayContent(imageContent, editTestItem.title) === imageContent, 'Preserves an image on the same line as the title');
+assert(cardDisplayContent(imageContent, editTestItem.title) === imageContent, 'Preserves an image on the same line as the title');
 
 console.log(`\n========================================`);
 console.log(`TEST SUMMARY: ${passed} passed, ${failed} failed.`);

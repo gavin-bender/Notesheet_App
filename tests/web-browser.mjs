@@ -42,8 +42,8 @@ try {
   await page.goto(url);
   const title = page.getByRole('textbox', { name: 'Sheet title' });
   const fileInput = page.locator('#file-input');
-  const front = page.locator('[data-side="front"]');
-  const back = page.locator('[data-side="back"]');
+  const front = page.locator('#pages [data-side="front"]');
+  const back = page.locator('#pages [data-side="back"]');
   const settingsButton = page.getByRole('button', { name: 'Settings', exact: true });
   const settingsCard = page.locator('#settings-card');
 
@@ -113,20 +113,49 @@ try {
   await manager.getByRole('button', { name: 'Save categories' }).click();
 
   await page.getByRole('button', { name: 'Add card to front', exact: true }).click();
-  await page.getByLabel('Card title').fill('Set identities');
+  await page.getByLabel('Card title', { exact: true }).fill('Set identities');
   await page.getByLabel('Category', { exact: true }).selectOption({ label: 'Proof techniques' });
   await page.getByLabel('Markdown', { exact: true }).fill(
     'A set identity is $A \\cup A = A$.\n\n' +
     '| Operation | Rule |\n| --- | --- |\n| Union | Idempotent |\n\n' +
     '$$\n\\sum_{i=1}^n i=\\frac{n(n+1)}{2}\n$$\n\n' +
-    '![Private image](https://images.invalid/lecture.png)\n\n<script>globalThis.bad = true;</script>'
+    '![Private image](https://images.invalid/lecture.png)\n\n<script>globalThis.bad = true;</script>\n\n' +
+    '> [!TIP] Exam tip\n> Check the base case.\n\n' +
+    '```cpp\nint main() { return 0; }\n```'
   );
+  await page.getByText('Insert', { exact: true }).click();
+  await page.getByRole('button', { name: 'Icon in title' }).click();
+  await page.getByRole('searchbox', { name: 'Search icons' }).fill('sigma');
+  await page.getByRole('button', { name: 'sigma', exact: true }).click();
   await page.getByRole('button', { name: 'Save card' }).click();
   await front.getByRole('button', { name: 'Edit Set identities' }).waitFor();
   assert.equal(await front.locator('.katex').count(), 2);
   assert.equal(await front.locator('table').count(), 1);
   assert.equal(await front.locator('img, .paper-card-body script').count(), 0);
   assert.deepEqual(remoteRequests, []);
+  assert.equal(await front.locator('.paper-card-title svg').count(), 1);
+  assert.equal(await front.locator('.paper-callout-title').textContent(), 'Exam tip');
+  assert.ok(await front.locator('pre .hljs-keyword').count(), 'C++ code is syntax highlighted');
+  await front.getByRole('button', { name: 'Edit Set identities' }).click();
+  const markdown = page.getByLabel('Markdown', { exact: true });
+  await markdown.evaluate(field => field.setSelectionRange(field.value.length, field.value.length));
+  const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII=';
+  await page.locator('.card-insert input[type="file"]').setInputFiles({
+    name: 'diagram.png', mimeType: 'image/png', buffer: Buffer.from(pixel, 'base64')
+  });
+  await page.waitForFunction(() => document.querySelector('dialog textarea')?.value.includes('![diagram](data:image/png'));
+  await markdown.evaluate((field, encoded) => {
+    const files = new DataTransfer();
+    files.items.add(new File([Uint8Array.from(atob(encoded), character => character.charCodeAt(0))],
+      'clipboard.png', { type: 'image/png' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: files, bubbles: true, cancelable: true }));
+  }, pixel);
+  await page.waitForFunction(() => document.querySelector('dialog textarea')?.value.includes('![clipboard](data:image/png'));
+  await page.getByRole('button', { name: 'Save card' }).click();
+  const loadedImage = front.locator('img[alt="diagram"]');
+  await loadedImage.waitFor();
+  await loadedImage.evaluate(image => image.decode());
+  assert.equal(await loadedImage.evaluate(image => image.naturalWidth), 1);
 
   await attach('discrete-math.md', '# Pigeonhole principle\r\n\r\nIf $n+1$ objects go in $n$ boxes, one box holds two.\r\n\r\n## Ignore this\r\n\r\nUnselected text.');
   await page.getByRole('dialog', { name: 'Import Markdown' }).waitFor();
@@ -161,25 +190,75 @@ try {
   assert.equal(await title.inputValue(), 'EECS 203 Final Review');
   assert.equal(await front.locator('.paper-category').textContent(), 'Proof strategies');
   await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
-  await page.locator('#print-button').evaluate(button => {
-    window.print = () => { button.dataset.testPrinted = 'yes'; };
-  });
-  await page.getByRole('button', { name: 'Print / PDF' }).click();
-  await page.locator('#print-button[data-test-printed="yes"]').waitFor();
-
-  await assertPdfSize({}, 612, 792);
   await openSettings();
+  await page.getByLabel('Show pages', { exact: true }).selectOption('front');
+  assert.equal(await back.isVisible(), false);
+  await title.click();
+  await page.locator('#print-button').evaluate(button => {
+    window.print = () => {
+      const output = document.querySelector('#print-output');
+      button.dataset.testPrinted = output.querySelectorAll('.sheet-paper').length;
+      button.dataset.traceLines = output.querySelectorAll('.notesheet-trace-line').length;
+      button.dataset.traceText = output.textContent;
+      window.dispatchEvent(new Event('afterprint'));
+    };
+  });
+  await page.getByRole('button', { name: 'Print / PDF', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Print preview' });
+  await preview.waitFor();
+  assert.equal(await preview.locator('.sheet-paper').count(), 2);
+  assert.equal(await preview.locator('.paper-card-body img').count(), 2);
+  await preview.getByRole('button', { name: 'Zoom in' }).click();
+  await preview.getByRole('button', { name: 'Fit width' }).click();
+  const cardHeights = () => preview.locator('.paper-card').evaluateAll(cards =>
+    cards.map(card => card.getBoundingClientRect().height));
+  const standardHeights = await cardHeights();
+  await preview.getByLabel('Trace Print').check();
+  const traceHeights = await cardHeights();
+  assert.equal(traceHeights.length, standardHeights.length);
+  assert.ok(traceHeights.every((height, index) => Math.abs(height - standardHeights[index]) <= 1), 'Trace preserves card heights');
+  assert.ok(await preview.locator('.notesheet-trace-line').count() > 2);
+  assert.equal(await preview.locator('.notesheet-trace-card').first()
+    .evaluate(card => getComputedStyle(card).borderLeftColor), 'rgb(67, 56, 202)');
+  assert.equal(await preview.locator('.paper-card-body, .paper-card img, .paper-card svg').count(), 0);
+  await preview.getByRole('button', { name: 'Print / Save PDF', exact: true }).click();
+  const printed = page.locator('#print-button[data-test-printed="2"]');
+  await printed.waitFor();
+  assert.ok(Number(await printed.getAttribute('data-trace-lines')) > 2);
+  assert.doesNotMatch(await printed.getAttribute('data-trace-text'), /Set identities|Exam tip|Pigeonhole principle/);
+  await assertPdfSize({}, 612, 792);
+  await preview.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await openSettings();
+  await page.getByLabel('Show pages', { exact: true }).selectOption('both');
   await page.getByLabel('Orientation').selectOption('landscape');
   await page.getByLabel('Paper size').selectOption('a4');
   await assertPdfSize({}, 841.89, 595.28);
+  await title.click();
+  await page.getByRole('button', { name: 'Print / PDF', exact: true }).click();
+  await preview.getByLabel('Trace Print').check();
+  await assertPdfSize({}, 841.89, 595.28);
+  await preview.getByRole('button', { name: 'Close', exact: true }).click();
+  await openSettings();
   await page.getByLabel('Orientation').selectOption('portrait');
   await page.getByLabel('Paper size').selectOption('letter');
-  await page.keyboard.press('Escape');
-  await title.click();
+  await page.getByText('Appearance', { exact: true }).click();
+  await page.getByLabel('Density').selectOption('normal');
+  await page.getByLabel('Card backgrounds').check();
+  await page.getByLabel('Card titles', { exact: true }).uncheck();
+  assert.equal(await front.locator('.paper-card-title').count(), 0);
+  await page.getByLabel('Card titles', { exact: true }).check();
+  await page.getByLabel('Page numbers', { exact: true }).uncheck();
+  assert.equal(await front.locator('.paper-side').count(), 0);
+  await page.getByLabel('Page numbers', { exact: true }).check();
+  await page.getByRole('button', { name: 'Use as new sheet defaults' }).click();
 
   const backup = await download();
   assert.equal(backup.filename, 'EECS 203 Final Review.notesheet.md');
   assert.equal(backup.data.pages[1].items[0].title, 'Pigeonhole principle');
+  assert.equal(backup.data.settings.density, 'normal');
+  assert.equal(backup.data.settings.showCardBackground, true);
+  assert.match(backup.data.pages[0].items[0].content, /!\[diagram\]\(data:image\/png/);
   const proofCategory = backup.data.categories.find(category => category.name === 'Proof strategies');
   assert.equal(proofCategory.color, '#4338ca');
   assert.equal(backup.data.pages[0].items[0].categoryId, proofCategory.id);
@@ -199,7 +278,7 @@ try {
   assert.equal(await page.locator('.paper-category').count(), 0);
   await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
   await front.getByRole('button', { name: 'Edit Set identities' }).click();
-  await page.getByLabel('Card title').fill('Set laws');
+  await page.getByLabel('Card title', { exact: true }).fill('Set laws');
   await page.getByLabel('Side', { exact: true }).selectOption('back');
   await page.getByRole('button', { name: 'Save card' }).click();
   await back.getByRole('button', { name: 'Edit Set laws' }).waitFor();
@@ -250,14 +329,17 @@ try {
   await secondTab.close();
 
   await openSettings();
-  await page.getByRole('button', { name: 'New sheet' }).click();
+  await page.getByRole('button', { name: 'New sheet', exact: true }).click();
   assert.equal(await settingsCard.isVisible(), false);
+  assert.equal(await front.locator('.normal-density.card-backgrounds').count(), 1);
   await assertPdfSize({}, 612, 792);
   await page.getByRole('button', { name: 'Add card to front', exact: true }).click();
   await page.getByLabel('Markdown', { exact: true }).fill('Many lines\n\n' + Array(150).fill('- Long line of material').join('\n'));
   await page.getByRole('button', { name: 'Save card' }).click();
   await page.getByText('Front overflows.', { exact: false }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Print / PDF' }).isDisabled(), true);
+  await page.getByRole('button', { name: 'Print / PDF', exact: true }).click();
+  assert.equal(await preview.getByRole('button', { name: 'Print / Save PDF', exact: true }).isDisabled(), true);
+  await preview.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
@@ -290,8 +372,8 @@ try {
   await storageOff.close();
 
   console.log(useWebKit
-    ? 'WebKit checks passed for the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
-    : 'Chrome checks passed for the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, drag and drop, and two-page Letter and A4 PDFs.');
+    ? 'WebKit checks passed for Trace Print preview, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, and print controls.'
+    : 'Chrome checks passed for Trace Print, portable card inserts, layout controls, the Settings card, category editing, Markdown and LaTeX, imports, editable downloads, local autosave, drag and drop, and two-page Letter and A4 PDFs.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

@@ -2,10 +2,12 @@ import { replaceCategories } from '../categories';
 import { serializeNotesheet } from '../storage/NotesheetFormat';
 import type { NotesheetData, NotesheetItem, NotesheetPage } from '../types';
 import { getItemColumn, moveSheetCard } from '../view/CardPlacement';
+import { createInsertControls } from './cardInsert';
 import { renderCategoryEditor } from './categoryEditor';
 import { button, element, label, select } from './dom';
 import { LocalSheets } from './localSheets';
 import { renderPages, fitPages } from './pages';
+import { openPrintPreview } from './printPreview';
 import { isNotesheetFile, markdownCards, newCard, newId, newSheet, readSheet, sideNames, sides } from './sheets';
 import type { Side } from './sheets';
 import './styles.css';
@@ -20,11 +22,11 @@ const saveStatus = document.querySelector<HTMLElement>('#save-status')!;
 const message = document.querySelector<HTMLElement>('#message')!;
 const printWarning = document.querySelector<HTMLElement>('#print-warning')!;
 const paperList = document.querySelector<HTMLElement>('#pages')!;
+const pageView = document.querySelector<HTMLSelectElement>('#page-view')!;
 const dialog = document.querySelector<HTMLDialogElement>('#dialog')!;
 
 const local = new LocalSheets();
-let sheet: NotesheetData = local.sheets.get(local.activeId) ?? Array.from(local.sheets.values())[0] ?? newSheet();
-let printPending = false;
+let sheet: NotesheetData = local.sheets.get(local.activeId) ?? Array.from(local.sheets.values())[0] ?? newSheet(undefined, local.defaultLayout);
 let layoutFrame = 0;
 
 function save(): void {
@@ -61,14 +63,16 @@ function pageFor(side: Side): NotesheetPage {
 
 function openSheet(next: NotesheetData): void {
   sheet = next;
+  pageView.value = 'both';
+  paperList.dataset.view = 'both';
   local.select(next.id);
   titleInput.value = next.title;
   document.title = `${next.title} · Notesheet`;
   for (const input of controls) {
     const key = input.dataset.setting as keyof NotesheetData['settings'];
     const value = next.settings[key];
-    if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = value !== false;
-    else input.value = String(value);
+    if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = value === true;
+    else input.value = String(value ?? 'compact');
   }
   saveStatus.classList.remove('warning');
   saveStatus.textContent = 'Saved on this device';
@@ -84,7 +88,6 @@ function checkFit(): boolean {
   printWarning.textContent = overflow.length
     ? `${overflow.map(side => sideNames[side]).join(' and ')} overflow${overflow.length === 1 ? 's' : ''}. Reposition cards or reduce the text size to print two full pages.`
     : '';
-  printButton.disabled = printPending || overflow.length > 0;
   return overflow.length === 0;
 }
 
@@ -155,7 +158,8 @@ function editCard(from: Side, item?: NotesheetItem): void {
   const error = element('p', 'field-error');
   error.setAttribute('role', 'alert');
   error.hidden = true;
-  form.append(label('Card title', title), label('Markdown', body), hint, placement, error);
+  form.append(label('Card title', title), createInsertControls(form, title, body, error),
+    label('Markdown', body), hint, placement, error);
   const actions = dialogActions(form, 'Save card');
 
   const columnCards = page.items.filter((card, index) =>
@@ -221,7 +225,8 @@ function editCard(from: Side, item?: NotesheetItem): void {
   });
 
   form.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    if (event.key === 'Enter' && (event.shiftKey || event.metaKey || event.ctrlKey)
+      && (event.target === title || event.target === body)) {
       event.preventDefault();
       form.requestSubmit();
     }
@@ -233,6 +238,11 @@ function finishEdit(side: Side, id?: string): void {
   dialog.close();
   save();
   refreshPages();
+  if (pageView.value !== 'both') {
+    pageView.value = side;
+    paperList.dataset.view = side;
+    checkFit();
+  }
   const panel = paperList.querySelector<HTMLElement>(`[data-side="${side}"]`)!;
   const card = id ? Array.from(panel.querySelectorAll<HTMLElement>('[data-card-id]'))
     .find(node => node.dataset.cardId === id) : undefined;
@@ -319,18 +329,6 @@ function downloadSheet(): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function printSheet(): Promise<void> {
-  printPending = true;
-  printButton.disabled = true;
-  try {
-    await document.fonts.ready;
-    if (checkFit()) window.print();
-  } finally {
-    printPending = false;
-    checkFit();
-  }
-}
-
 const settingsButton = document.querySelector<HTMLButtonElement>('#settings-button')!;
 const settingsCard = document.querySelector<HTMLElement>('#settings-card')!;
 const settingsControl = settingsButton.parentElement!;
@@ -386,7 +384,7 @@ fileInput.addEventListener('change', () => {
 document.querySelector('#download-button')!.addEventListener('click', downloadSheet);
 document.querySelector('#new-sheet')!.addEventListener('click', () => {
   showSettings(false);
-  openSheet(newSheet());
+  openSheet(newSheet(undefined, local.defaultLayout));
   titleInput.focus();
   titleInput.select();
 });
@@ -394,7 +392,19 @@ library.addEventListener('change', () => {
   const next = local.sheets.get(library.value);
   if (next) openSheet(next);
 });
-printButton.addEventListener('click', () => void printSheet());
+pageView.addEventListener('change', () => {
+  paperList.dataset.view = pageView.value;
+  checkFit();
+});
+document.querySelector('#default-layout')!.addEventListener('click', () => {
+  const saved = local.saveDefaultLayout(sheet.settings);
+  showMessage(saved ? 'Saved this layout for new sheets.' : 'Could not save the default layout.', !saved);
+  showSettings(false);
+  settingsButton.focus();
+});
+printButton.addEventListener('click', () => {
+  openPrintPreview(dialog, paperList, document.querySelector<HTMLElement>('#print-output')!, sheet.settings);
+});
 window.addEventListener('beforeprint', checkFit);
 titleInput.addEventListener('input', () => {
   sheet.title = titleInput.value.trim() || 'Untitled notesheet';
@@ -425,6 +435,10 @@ for (const input of controls) {
       }
       case 'margins': settings.margins = input.value === 'normal' || input.value === 'tight' ? input.value : 'compact'; break;
       case 'autoFitPage': settings.autoFitPage = (input as HTMLInputElement).checked; break;
+      case 'density': settings.density = input.value === 'normal' ? 'normal' : 'compact'; break;
+      case 'showCardBackground': settings.showCardBackground = (input as HTMLInputElement).checked; break;
+      case 'showCardTitles': settings.showCardTitles = (input as HTMLInputElement).checked; break;
+      case 'showPageNumbers': settings.showPageNumbers = (input as HTMLInputElement).checked; break;
       case 'showBorders': settings.showBorders = (input as HTMLInputElement).checked; break;
       case 'showCategoryTitles': settings.showCategoryTitles = (input as HTMLInputElement).checked; break;
     }
@@ -433,5 +447,6 @@ for (const input of controls) {
   });
 }
 
+paperList.addEventListener('load', scheduleFit, true);
 new ResizeObserver(scheduleFit).observe(paperList);
 openSheet(sheet);
