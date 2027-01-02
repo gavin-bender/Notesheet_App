@@ -47,6 +47,8 @@ try {
   const back = page.locator('#pages [data-side="back"]');
   const settingsButton = page.getByRole('button', { name: 'Settings', exact: true });
   const settingsCard = page.locator('#settings-card');
+  const pickerButton = page.getByRole('button', { name: 'Switch notesheet', exact: true });
+  const picker = page.getByRole('group', { name: 'Saved Notesheet' });
   const pluginLink = page.locator('.sheet-meta').getByRole('link', { name: 'Obsidian plugin', exact: true });
   assert.equal(await pluginLink.getAttribute('href'), 'https://community.obsidian.md/plugins/notesheet');
   assert.equal(await pluginLink.getAttribute('target'), '_blank');
@@ -73,6 +75,12 @@ try {
   await openSettings();
   await title.click();
   assert.equal(await settingsCard.isVisible(), false, 'Clicking outside closes Settings');
+  await pickerButton.click();
+  await picker.waitFor();
+  await picker.getByRole('button', { name: 'Untitled notesheet' }).focus();
+  await page.keyboard.press('Escape');
+  assert.equal(await picker.isVisible(), false);
+  assert.equal(await pickerButton.evaluate(button => document.activeElement === button), true);
 
   async function attach(name, content) {
     await fileInput.setInputFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from(content) });
@@ -162,11 +170,15 @@ try {
   await loadedImage.evaluate(image => image.decode());
   assert.equal(await loadedImage.evaluate(image => image.naturalWidth), 1);
 
+  const beforeImport = await front.boundingBox();
   await attach('discrete-math.md', '# Pigeonhole principle\r\n\r\nIf $n+1$ objects go in $n$ boxes, one box holds two.\r\n\r\n## Ignore this\r\n\r\nUnselected text.');
   await page.getByRole('dialog', { name: 'Import Markdown' }).waitFor();
   await page.getByLabel('Add to').selectOption('back');
   await page.getByRole('button', { name: 'Add 1 block' }).click();
   await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
+  const toast = page.locator('#toast');
+  await toast.getByRole('status').filter({ hasText: 'Added 1 block to the back.' }).waitFor();
+  assert.equal((await front.boundingBox()).y, beforeImport.y, 'Import confirmation does not move the pages');
   assert.equal(await page.getByRole('button', { name: 'Edit Ignore this' }).count(), 0);
   await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).click();
   await page.getByLabel('Category', { exact: true }).selectOption({ label: 'Proof techniques' });
@@ -188,7 +200,10 @@ try {
   await title.click();
 
   await attach('a.notesheet.md', 'corrupted backup');
-  await page.getByText('This notesheet file could not be read.').waitFor();
+  await toast.getByRole('status').filter({ hasText: 'This notesheet file could not be read.' }).waitFor();
+  const dismiss = toast.getByRole('button', { name: 'Dismiss notification' });
+  await dismiss.click();
+  await dismiss.waitFor({ state: 'hidden' });
   await back.getByRole('button', { name: 'Edit Pigeonhole principle' }).waitFor();
 
   await page.reload();
@@ -382,9 +397,17 @@ try {
   assert.equal(movedToFront.data.pages[0].items[0].id, cards[1].id);
   assert.equal(movedToFront.data.pages[0].items[0].column, cards[1].column);
   assert.ok(movedToFront.data.pages[1].items.every(card => card.id !== cards[1].id));
-  await openSettings();
-  await page.getByLabel('On this device').selectOption(backup.data.id);
-  await title.click();
+  await pickerButton.click();
+  const originalChoice = page.getByRole('button', { name: 'EECS 203 Final Review (1)', exact: true });
+  const importedChoice = picker.getByRole('button', { name: 'EECS 203 Final Review (2)', exact: true });
+  assert.equal(await importedChoice.getAttribute('aria-current'), 'true');
+  const originalPreview = picker.locator('.sheet-choice').filter({ has: originalChoice }).locator('.sheet-thumbnail');
+  await originalPreview.getByText('Set identities', { exact: true }).waitFor();
+  await originalPreview.getByText('Pigeonhole principle', { exact: true }).waitFor();
+  assert.equal(await originalPreview.locator('.sheet-paper').count(), 2);
+  const thumbnailBounds = await originalPreview.boundingBox();
+  await page.mouse.click(thumbnailBounds.x + thumbnailBounds.width / 2, thumbnailBounds.y + thumbnailBounds.height / 2);
+  assert.equal(await picker.isVisible(), false);
   await front.getByRole('button', { name: 'Edit Set identities' }).waitFor();
   assert.equal(await front.locator('.paper-category').textContent(), 'Proof strategies');
 
@@ -398,9 +421,10 @@ try {
   assert.equal(conflict.data.title, 'My local copy');
   await secondTab.close();
 
-  await openSettings();
-  await page.getByRole('button', { name: 'New sheet', exact: true }).click();
-  assert.equal(await settingsCard.isVisible(), false);
+  await pickerButton.click();
+  await picker.getByRole('button', { name: 'New Notesheet', exact: true }).click();
+  assert.equal(await picker.isVisible(), false);
+  assert.equal(await title.evaluate(input => document.activeElement === input), true);
   assert.equal(await front.locator('.normal-density.card-backgrounds').count(), 1);
   await assertPdfSize({}, 612, 792);
   await page.getByRole('button', { name: 'Add card to front', exact: true }).click();
@@ -418,7 +442,11 @@ try {
   assert.ok(Math.abs(mobileSettings.y - mobileImport.y) < 2, 'The sheet actions fit on one row at 390px');
   const mobilePlugin = await pluginLink.boundingBox();
   assert.ok(mobilePlugin.x >= 0 && mobilePlugin.x + mobilePlugin.width <= 390);
+  await pickerButton.click();
+  const mobilePicker = await picker.boundingBox();
+  assert.ok(mobilePicker.x >= 0 && mobilePicker.x + mobilePicker.width <= 390);
   await openSettings();
+  assert.equal(await picker.isVisible(), false);
   const mobileCard = await settingsCard.boundingBox();
   assert.ok(mobileCard.x >= 0 && mobileCard.x + mobileCard.width <= 390);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);

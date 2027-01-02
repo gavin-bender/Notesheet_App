@@ -13,8 +13,20 @@
   <header class="app-header">
     <div class="toolbar">
       <div class="document-header">
-        <label for="sheet-title" class="visually-hidden">Sheet title</label>
-        <input id="sheet-title" type="text" placeholder="Untitled notesheet" spellcheck="false">
+        <div class="sheet-title-row">
+          <label for="sheet-title" class="visually-hidden">Sheet title</label>
+          <input id="sheet-title" type="text" placeholder="Untitled notesheet" spellcheck="false">
+          <button id="sheet-picker-button" type="button" aria-label="Switch notesheet" aria-expanded="false" aria-controls="sheet-picker">
+            <span class="toolbar-chevron" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div id="sheet-picker" class="sheet-picker" role="group" aria-labelledby="sheet-picker-heading" hidden>
+          <div class="sheet-picker-header">
+            <h2 id="sheet-picker-heading">Saved Notesheet</h2>
+            <button id="new-sheet" type="button"><span aria-hidden="true">+</span> New Notesheet</button>
+          </div>
+          <ul id="saved-sheets" class="sheet-choices" role="list"></ul>
+        </div>
         <div class="sheet-meta">
           <p id="save-status" class="save-status" role="status"></p>
           <a class="plugin-link" href="https://community.obsidian.md/plugins/notesheet" target="_blank" rel="noopener noreferrer">Obsidian plugin</a>
@@ -27,7 +39,7 @@
         <button id="print-button" class="primary" type="button">Print / PDF</button>
         <div class="settings-control">
           <button id="settings-button" type="button" aria-expanded="false" aria-controls="settings-card">
-            Settings <span aria-hidden="true"></span>
+            Settings <span class="toolbar-chevron" aria-hidden="true"></span>
           </button>
           <div id="settings-card" class="settings-card" role="group" aria-labelledby="settings-button" hidden>
             <fieldset>
@@ -85,12 +97,6 @@
               </details>
               <button id="manage-categories" type="button" class="settings-action">Manage categories</button>
             </fieldset>
-            <fieldset>
-              <legend>Sheets</legend>
-              <label class="sheet-library-label" for="saved-sheets">On this device</label>
-              <select id="saved-sheets"></select>
-              <button id="new-sheet" type="button" class="new-sheet"><span aria-hidden="true">+</span> New sheet</button>
-            </fieldset>
           </div>
         </div>
       </div>
@@ -98,9 +104,12 @@
   </header>
   <main class="workspace">
     <p id="print-warning" class="message warning" role="status" hidden></p>
-    <p id="message" class="message" role="status" hidden></p>
     <div id="pages" class="page-list"></div>
   </main>
+  <div id="toast" class="toast">
+    <p id="toast-text" class="toast-text" role="status"></p>
+    <button id="toast-dismiss" class="toast-dismiss" type="button" aria-label="Dismiss notification">×</button>
+  </div>
   <div id="print-output" aria-hidden="true"></div>
   <dialog id="dialog" aria-labelledby="dialog-heading"></dialog>
   <script type="module" src="./app.js"></script>

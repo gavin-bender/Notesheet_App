@@ -4,7 +4,7 @@ The browser edition uses the same editable notesheet format, categories, card pl
 
 | Obsidian workflow | Web workflow |
 | --- | --- |
-| Create, open, rename, and save sheets | Create or switch sheets in **Settings**. Rename from the toolbar. Edits autosave in local browser storage. |
+| Create, open, rename, and save sheets | Open the dropdown beside the title to preview, switch, or create sheets. Edit the title directly to rename it. Edits autosave in local browser storage. |
 | Add a standalone card or pull blocks from a note | Add a card to either side, or use **Import** to select blocks from a local Markdown file. |
 | Move cards between columns or sides and change card order | Drag a card by its visible grip with a mouse or finger and follow the insertion line, or use **Move to back** or **Move to front** in the card editor. |
 | Assign, add, rename, recolor, and remove categories | Use the card editor’s **Category** field and **Settings → Manage categories**. Adjacent repeated titles and category headings are collapsed as in the plugin. |

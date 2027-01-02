@@ -4,10 +4,11 @@ import type { NotesheetData, NotesheetItem, NotesheetPage } from '../types';
 import { getItemColumn, moveSheetCard } from '../view/CardPlacement';
 import { createInsertControls } from './cardInsert';
 import { renderCategoryEditor } from './categoryEditor';
-import { button, element, label, select } from './dom';
+import { bindPopover, button, element, label, select } from './dom';
 import { LocalSheets } from './localSheets';
 import { renderPages, fitPages } from './pages';
 import { openPrintPreview } from './printPreview';
+import { renderSheetChoices } from './sheetPicker';
 import { isNotesheetFile, markdownCards, newCard, newId, newSheet, readSheet, sideNames, sides } from './sheets';
 import type { Side } from './sheets';
 import './styles.css';
@@ -15,11 +16,12 @@ import './styles.css';
 const fileInput = document.querySelector<HTMLInputElement>('#file-input')!;
 const printButton = document.querySelector<HTMLButtonElement>('#print-button')!;
 const paperStyle = document.querySelector<HTMLStyleElement>('#paper-style')!;
-const library = document.querySelector<HTMLSelectElement>('#saved-sheets')!;
 const titleInput = document.querySelector<HTMLInputElement>('#sheet-title')!;
 const controls = Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-setting]'));
 const saveStatus = document.querySelector<HTMLElement>('#save-status')!;
-const message = document.querySelector<HTMLElement>('#message')!;
+const toast = document.querySelector<HTMLElement>('#toast')!;
+const toastText = document.querySelector<HTMLElement>('#toast-text')!;
+const toastDismiss = document.querySelector<HTMLButtonElement>('#toast-dismiss')!;
 const printWarning = document.querySelector<HTMLElement>('#print-warning')!;
 const paperList = document.querySelector<HTMLElement>('#pages')!;
 const pageView = document.querySelector<HTMLSelectElement>('#page-view')!;
@@ -28,6 +30,7 @@ const dialog = document.querySelector<HTMLDialogElement>('#dialog')!;
 const local = new LocalSheets();
 let sheet: NotesheetData = local.sheets.get(local.activeId) ?? Array.from(local.sheets.values())[0] ?? newSheet(undefined, local.defaultLayout);
 let layoutFrame = 0;
+let toastTimer = 0;
 let cancelCardDrag: (() => void) | undefined;
 
 function save(): void {
@@ -36,27 +39,31 @@ function save(): void {
   saveStatus.textContent = outcome === 'failed' ? 'Autosave unavailable. Download to keep your edits.'
     : outcome === 'copy' ? 'Saved as a copy because this sheet changed in another tab.'
       : 'Saved on this device';
-  refreshLibrary();
 }
 
-function refreshLibrary(): void {
-  const counts = new Map<string, number>();
-  for (const entry of local.sheets.values()) counts.set(entry.title, (counts.get(entry.title) ?? 0) + 1);
-  const ordinals = new Map<string, number>();
-  const options = Array.from(local.sheets, ([id, entry]) => {
-    const ordinal = (ordinals.get(entry.title) ?? 0) + 1;
-    ordinals.set(entry.title, ordinal);
-    return new Option(counts.get(entry.title)! > 1 ? `${entry.title} (${ordinal})` : entry.title, id);
-  });
-  library.replaceChildren(...options);
-  library.value = sheet.id;
+function dismissToast(): void {
+  window.clearTimeout(toastTimer);
+  toastText.textContent = '';
 }
 
-function showMessage(text = '', warning = false): void {
-  message.textContent = text;
-  message.hidden = !text;
-  message.classList.toggle('warning', warning);
+function scheduleToastDismissal(): void {
+  window.clearTimeout(toastTimer);
+  if (toastText.textContent && !toast.classList.contains('warning') && !toast.matches(':hover, :focus-within')) {
+    toastTimer = window.setTimeout(dismissToast, 5000);
+  }
 }
+
+function showToast(text: string, warning = false): void {
+  toast.classList.toggle('warning', warning);
+  toastText.textContent = text;
+  scheduleToastDismissal();
+}
+
+toastDismiss.addEventListener('click', dismissToast);
+toast.addEventListener('pointerenter', () => window.clearTimeout(toastTimer));
+toast.addEventListener('pointerleave', scheduleToastDismissal);
+toastDismiss.addEventListener('focus', () => window.clearTimeout(toastTimer));
+toastDismiss.addEventListener('blur', () => queueMicrotask(scheduleToastDismissal));
 
 function pageFor(side: Side): NotesheetPage {
   return sheet.pages.find(page => page.id === side)!;
@@ -78,8 +85,7 @@ function openSheet(next: NotesheetData): void {
   saveStatus.classList.remove('warning');
   saveStatus.textContent = 'Saved on this device';
   if (!local.sheets.has(next.id) || local.unsaved.has(next.id)) save();
-  refreshLibrary();
-  showMessage();
+  dismissToast();
   refreshPages();
 }
 
@@ -284,7 +290,7 @@ function pickMarkdownCards(filename: string, source: string): void {
       page.items.push(newCard(card.title, card.content, (start + index) % sheet.settings.columns));
     });
     finishEdit(target);
-    showMessage(`Added ${selected.length} ${selected.length === 1 ? 'block' : 'blocks'} to the ${sideNames[target].toLowerCase()}.`);
+    showToast(`Added ${selected.length} ${selected.length === 1 ? 'block' : 'blocks'} to the ${sideNames[target].toLowerCase()}.`);
   });
 }
 
@@ -295,12 +301,12 @@ async function importFile(file: File): Promise<void> {
       const imported = readSheet(source, file.name.replace(/(?:\.notesheet)?\.[^.]+$/, ''));
       imported.id = newId();
       openSheet(imported);
-      showMessage('Imported as a new editable sheet.');
+      showToast('Imported as a new editable sheet.');
     } else {
       pickMarkdownCards(file.name, source);
     }
   } catch (error) {
-    showMessage(error instanceof Error ? error.message : 'Could not import this file.', true);
+    showToast(error instanceof Error ? error.message : 'Could not import this file.', true);
   }
 }
 
@@ -316,29 +322,21 @@ function downloadSheet(): void {
 
 const settingsButton = document.querySelector<HTMLButtonElement>('#settings-button')!;
 const settingsCard = document.querySelector<HTMLElement>('#settings-card')!;
-const settingsControl = settingsButton.parentElement!;
-
-function showSettings(open: boolean): void {
-  settingsCard.hidden = !open;
-  settingsButton.setAttribute('aria-expanded', String(open));
-}
-
-settingsButton.addEventListener('click', () => showSettings(settingsCard.hidden));
-settingsControl.addEventListener('focusout', event => {
-  if (!settingsCard.hidden && event.relatedTarget instanceof Node && !settingsControl.contains(event.relatedTarget)) {
-    showSettings(false);
-  }
-});
-settingsControl.addEventListener('keydown', event => {
-  if (!settingsCard.hidden && event.key === 'Escape') {
-    event.preventDefault();
-    showSettings(false);
-    settingsButton.focus();
-  }
-});
-document.addEventListener('pointerdown', event => {
-  if (!settingsCard.hidden && event.target instanceof Node && !settingsControl.contains(event.target)) {
-    showSettings(false);
+const showSettings = bindPopover(settingsButton, settingsCard, settingsButton.parentElement!);
+const pickerButton = document.querySelector<HTMLButtonElement>('#sheet-picker-button')!;
+const picker = document.querySelector<HTMLElement>('#sheet-picker')!;
+const sheetChoices = document.querySelector<HTMLUListElement>('#saved-sheets')!;
+let clearSheetChoices: (() => void) | undefined;
+const showSheetPicker = bindPopover(pickerButton, picker, picker.parentElement!, open => {
+  if (open) {
+    clearSheetChoices = renderSheetChoices(sheetChoices, local.sheets, sheet.id, next => {
+      showSheetPicker(false);
+      pickerButton.focus();
+      if (next !== sheet) openSheet(next);
+    });
+  } else {
+    clearSheetChoices?.();
+    clearSheetChoices = undefined;
   }
 });
 
@@ -368,14 +366,10 @@ fileInput.addEventListener('change', () => {
 });
 document.querySelector('#download-button')!.addEventListener('click', downloadSheet);
 document.querySelector('#new-sheet')!.addEventListener('click', () => {
-  showSettings(false);
+  showSheetPicker(false);
   openSheet(newSheet(undefined, local.defaultLayout));
   titleInput.focus();
   titleInput.select();
-});
-library.addEventListener('change', () => {
-  const next = local.sheets.get(library.value);
-  if (next) openSheet(next);
 });
 pageView.addEventListener('change', () => {
   paperList.dataset.view = pageView.value;
@@ -383,7 +377,7 @@ pageView.addEventListener('change', () => {
 });
 document.querySelector('#default-layout')!.addEventListener('click', () => {
   const saved = local.saveDefaultLayout(sheet.settings);
-  showMessage(saved ? 'Saved this layout for new sheets.' : 'Could not save the default layout.', !saved);
+  showToast(saved ? 'Saved this layout for new sheets.' : 'Could not save the default layout.', !saved);
   showSettings(false);
   settingsButton.focus();
 });
@@ -392,6 +386,7 @@ printButton.addEventListener('click', () => {
   openPrintPreview(dialog, paperList, document.querySelector<HTMLElement>('#print-output')!, sheet.settings);
 });
 window.addEventListener('beforeprint', checkFit);
+titleInput.addEventListener('focus', () => showSheetPicker(false));
 titleInput.addEventListener('input', () => {
   sheet.title = titleInput.value.trim() || 'Untitled notesheet';
   document.title = `${sheet.title} · Notesheet`;

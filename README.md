@@ -108,7 +108,8 @@ Open the [Notesheet web app](https://gbender.com/notesheet/) in your browser. Cr
 - **Import** opens an existing `.notesheet.md` as a new editable sheet. Text from linked cards comes with the sheet as a standalone copy. Vault links, attachments, and live sync are specific to the Obsidian plugin.
 - **Import** also opens ordinary Markdown files. Pick the blocks you want and choose a side to add them to the current sheet.
 - **Download editable file** saves a `.notesheet.md` that can be opened by the web app or Obsidian plugin. The browser autosaves sheets on the current device and site. Download an editable copy for backups or to switch devices.
-- **Settings** opens the top-right card with layout controls and saved sheets. Choose **Manage categories** to add, rename, recolor, or remove a category for the current sheet. Assign it from the card editor’s **Category** field.
+- The dropdown beside the sheet title shows front and back previews of saved sheets. Select a preview to open it, or choose **New Notesheet**. Edit the title directly to rename the current sheet.
+- **Settings** opens the top-right card with layout controls. Choose **Manage categories** to add, rename, recolor, or remove a category for the current sheet. Assign it from the card editor’s **Category** field.
 - **Print / PDF** opens a preview of the front and back. Enable **Trace Print** for blank headings, card outlines, and dotted writing guides. Choose **Print / Save PDF** to open the browser print dialog. If a side exceeds the page limit, move cards or adjust the layout before printing.
 
 See the [web feature audit](docs/web-feature-audit.md) for the editing and printing workflows in both editions.
